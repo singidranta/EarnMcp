@@ -17,7 +17,7 @@ import httpx
 from earncore import ActionResult, LedgerEntry, Module, ModuleContext, Money, Opportunity
 from earncore.models import ActionKind
 from earnmod_services.repo import Repo
-from earnmod_services.scoring import ScoringConfig, risk_of, score_task
+from earnmod_services.scoring import ScoringConfig, risk_of, score_task, to_usd
 from earnmod_services.sources import SourceAdapter, SourceError, build_sources
 from earnmod_services.sources.github import GitHubBountySource, algora_amount, split_native
 from earnmod_services.task import (
@@ -606,7 +606,10 @@ class ServicesModule(Module):
             gross = t.budget.amount * (Decimal(str(self.scoring.hourly_hours))
                                        if t.budget_type == "hourly" else 1)
             fee = self._fee_rate(ctx, t.source)
+            net = (gross * (1 - fee)).quantize(Decimal("0.01"))
+            usd = to_usd(net, t.budget.currency, self.scoring.fx_to_usd)
             out.append((sc["score"], Opportunity(
+                expected_profit_usd=Decimal(str(round(usd, 2))) if usd is not None else None,
                 id=t.id, title=f"[{t.source}] {t.title[:120]}",
                 expected_profit=Money(amount=(gross * (1 - fee)).quantize(Decimal("0.01")),
                                       currency=t.budget.currency),

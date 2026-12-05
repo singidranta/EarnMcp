@@ -77,6 +77,8 @@ class Opportunity(BaseModel):
     id: str
     title: str
     expected_profit: Money | None = None
+    # rough USD value of expected_profit, used only to rank opportunities across currencies
+    expected_profit_usd: Decimal | None = None
     cost: Money | None = None
     risk: str = "medium"  # low / medium / high
     expires_at: datetime | None = None
@@ -84,3 +86,15 @@ class Opportunity(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     details: dict[str, Any] = Field(default_factory=dict)
     found_at: datetime = Field(default_factory=utcnow)
+
+
+USD_LIKE = {"USD", "USDT", "USDC"}
+
+
+def rank_value(o: "Opportunity") -> float:
+    """USD-ish value for sorting; unknown currencies without expected_profit_usd rank last."""
+    if o.expected_profit_usd is not None:
+        return float(o.expected_profit_usd)
+    if o.expected_profit is not None and o.expected_profit.currency in USD_LIKE:
+        return float(o.expected_profit.amount)
+    return float("-inf")

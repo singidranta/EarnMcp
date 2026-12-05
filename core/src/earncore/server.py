@@ -18,7 +18,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from earncore.config import Config, load_config
-from earncore.models import Mode
+from earncore.models import Mode, Opportunity, rank_value
 from earncore.runtime import Runtime
 from earncore.secrets import install_log_masking
 
@@ -77,19 +77,20 @@ def register_core_tools(server: MCPServer, rt: Runtime) -> None:
 
     @server.tool()
     async def earn_opportunities(module: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
-        """Ways to make money that modules currently see, best expected profit first."""
-        out = []
+        """Ways to make money that modules currently see, highest expected profit (USD-equivalent) first."""
+        found: list[Opportunity] = []
+        errors: list[dict[str, Any]] = []
         for name, ctx in rt.modules.items():
             if module and name != module:
                 continue
             try:
                 for o in await ctx.module.opportunities(ctx):
                     o.module = name
-                    out.append(o.model_dump(mode="json"))
+                    found.append(o)
             except Exception as e:  # noqa: BLE001
-                out.append({"module": name, "error": f"{type(e).__name__}: {e}"})
-        out.sort(key=lambda o: float((o.get("expected_profit") or {}).get("amount") or 0), reverse=True)
-        return out[:limit]
+                errors.append({"module": name, "error": f"{type(e).__name__}: {e}"})
+        found.sort(key=rank_value, reverse=True)
+        return errors + [o.model_dump(mode="json") for o in found[:limit]]
 
     @server.tool()
     async def earn_pnl(module: str | None = None, since: str | None = None,

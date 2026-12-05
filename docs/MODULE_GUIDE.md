@@ -15,7 +15,7 @@ Develop on your own branch / git worktree (`git worktree add ../EarnMcp-<name> -
 | `setup(ctx)` | register tools, money actions, background jobs, wallets. **No network I/O.** |
 | `start(ctx)` / `stop(ctx)` | connect / disconnect clients (Telegram session, websockets...) |
 | `health(ctx)` | `{"ok": bool, ...}` shown in `earn_status` — login state, API reachable, etc. |
-| `opportunities(ctx)` | list of `Opportunity` (expected profit, cost, risk, the money action + params that takes it) |
+| `opportunities(ctx)` | list of `Opportunity` (expected profit, cost, risk, the money action + params that takes it). Fill `expected_profit_usd` for non-USD currencies so `earn_opportunities` can rank across modules |
 
 `ModuleContext` gives you:
 - `@ctx.tool(name=None)` → MCP tool `<module>_<name>`. Docstring = description Claude sees: write it well (args, units, currency).

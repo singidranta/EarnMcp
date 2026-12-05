@@ -98,3 +98,16 @@ def test_earn_prompt_and_journal(tmp_path):
 
     res = asyncio.run(go())
     assert "tried X" in str(res)
+
+
+def test_opportunities_rank_across_currencies():
+    from decimal import Decimal
+
+    from earncore import Money, Opportunity
+    from earncore.models import rank_value
+
+    inr = Opportunity(id="a", title="a", expected_profit=Money(amount=135000, currency="INR"),
+                      expected_profit_usd=Decimal("1600"))
+    usd = Opportunity(id="b", title="b", expected_profit=Money(amount=2000, currency="USDT"))
+    ton = Opportunity(id="c", title="c", expected_profit=Money(amount=99999, currency="TON"))
+    assert [o.id for o in sorted([inr, ton, usd], key=rank_value, reverse=True)] == ["b", "a", "c"]
