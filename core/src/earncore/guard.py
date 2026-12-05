@@ -131,11 +131,19 @@ class Guard:
         val = mod if mod is not None else self.config.raw.get("money", {}).get("min_profit_pct", 0)
         return Decimal(str(val))
 
-    def loss_check(self, ma: MoneyAction, cost_basis: Money | None, proceeds: Money | None) -> str:
+    def breakeven_after_days(self, module: str) -> float | None:
+        mod = self.config.module_raw(module).get("breakeven_after_days")
+        val = mod if mod is not None else self.config.raw.get("money", {}).get("breakeven_after_days")
+        return None if val is None else float(val)
+
+    def loss_check(self, ma: MoneyAction, cost_basis: Money | None, proceeds: Money | None,
+                   held_since: datetime | None = None) -> str:
         """Non-empty reason when a sale would not clear break-even (+ min_profit_pct).
 
         `proceeds` is what the module expects to receive net of all fees; `cost_basis` is what the
-        item cost (purchase price + fees + production cost). Sales must pass both when known."""
+        item cost (purchase price + fees + production cost). Sales must pass both when known.
+        After `breakeven_after_days` of holding (`held_since`), selling at exactly break-even is
+        allowed; below break-even never is."""
         if ma.kind != ActionKind.SALE or cost_basis is None:
             return ""
         if proceeds is None:
@@ -143,11 +151,18 @@ class Guard:
         if proceeds.currency != cost_basis.currency:
             return (f"cannot compare proceeds {proceeds} with cost basis {cost_basis}: "
                     "convert to one currency")
-        need = cost_basis.amount * (1 + self.min_profit_pct(ma.module) / 100)
+        margin = self.min_profit_pct(ma.module)
+        days = self.breakeven_after_days(ma.module)
+        if held_since is not None and days is not None:
+            if held_since.tzinfo is None:
+                held_since = held_since.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) - held_since >= timedelta(days=days):
+                margin = Decimal(0)  # held long enough: getting the money back is fine
+        need = cost_basis.amount * (1 + margin / 100)
         if proceeds.amount < need:
-            return (f"would sell below break-even: proceeds {proceeds} < required "
+            return (f"would sell below the allowed price: proceeds {proceeds} < required "
                     f"{need.normalize():f} {cost_basis.currency} (cost basis {cost_basis}, "
-                    f"min profit {self.min_profit_pct(ma.module)}%)")
+                    f"min profit {margin}%)")
         return ""
 
     # kill-switch ------------------------------------------------------------
@@ -167,7 +182,7 @@ class Guard:
     async def request(self, module: str, action: str, params: dict[str, Any],
                       cost: Money | None = None, counterparty: str | None = None,
                       summary: str = "", cost_basis: Money | None = None,
-                      proceeds: Money | None = None) -> Decision:
+                      proceeds: Money | None = None, held_since: datetime | None = None) -> Decision:
         ma = self.actions.get(f"{module}.{action}")
         if ma is None:
             return Decision("denied", f"unknown money action {module}.{action}")
@@ -177,7 +192,7 @@ class Guard:
             if denied:
                 self._log(module, action, "denied", denied, params)
                 return Decision("denied", denied)
-            loss = self.loss_check(ma, cost_basis, proceeds)
+            loss = self.loss_check(ma, cost_basis, proceeds, held_since)
             if loss:
                 if self.loss_policy() == "deny":
                     self._log(module, action, "denied", loss, params)

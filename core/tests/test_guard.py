@@ -212,3 +212,27 @@ async def test_no_loss_sales(tmp_path):
     rt.config.raw["modules"] = {"seller": {"min_profit_pct": 0}}
     assert (await rt.guard.request("seller", "sell", {}, cost_basis=usd(100),
                                    proceeds=usd(100))).status == "executed"
+
+
+async def test_breakeven_after_holding(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    class Seller(Module):
+        name = "seller"
+
+        def setup(self, ctx):
+            @ctx.money_action("sell", kind=ActionKind.SALE)
+            async def sell(params):
+                return ActionResult()
+
+    def usd(x):
+        return Money(amount=Decimal(str(x)), currency="USD")
+
+    rt, _ = make_runtime_for_test(Seller(), tmp_path, mode="auto", dry_run=False)
+    rt.config.raw["money"].update(min_profit_pct=5, breakeven_after_days=30, loss_sales="deny")
+    now = datetime.now(timezone.utc)
+    fresh, old = now - timedelta(days=3), now - timedelta(days=31)
+    req = rt.guard.request
+    assert (await req("seller", "sell", {}, cost_basis=usd(100), proceeds=usd(100), held_since=fresh)).status == "denied"
+    assert (await req("seller", "sell", {}, cost_basis=usd(100), proceeds=usd(100), held_since=old)).status == "executed"
+    assert (await req("seller", "sell", {}, cost_basis=usd(100), proceeds=usd(99), held_since=old)).status == "denied"

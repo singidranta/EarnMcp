@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from decimal import Decimal
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -133,15 +134,19 @@ class ModuleContext:
     async def run_money_action(self, action: str, params: dict[str, Any],
                                cost: Money | None = None, counterparty: str | None = None,
                                summary: str = "", cost_basis: Money | None = None,
-                               proceeds: Money | None = None) -> dict[str, Any]:
+                               proceeds: Money | None = None,
+                               held_since: datetime | None = None) -> dict[str, Any]:
         """Ask the guard to run a money action. Returns a dict ready to return from a tool:
         status = executed | simulated | pending (approval_id) | denied | failed.
 
         For SALE actions pass `cost_basis` (what the item cost incl. fees/production) and
         `proceeds` (expected to receive, net of all fees): a sale below break-even never runs
-        on its own: it waits for the user (or is denied with money.loss_sales = "deny")."""
+        on its own: it waits for the user (or is denied with money.loss_sales = "deny").
+        Pass `held_since` (when the item was bought/made): after money.breakeven_after_days the
+        required margin drops to 0, so the item may be sold at break-even, never below."""
         dec = await self._rt.guard.request(self.name, action, params, cost, counterparty, summary,
-                                           cost_basis=cost_basis, proceeds=proceeds)
+                                           cost_basis=cost_basis, proceeds=proceeds,
+                                           held_since=held_since)
         return dec.as_dict()
 
     def approval_status(self, approval_id: str) -> str | None:

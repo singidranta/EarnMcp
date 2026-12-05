@@ -15,7 +15,8 @@ approval_ttl_minutes = 60
 # basis + min_profit_pct is NOT run automatically in any mode.
 #   loss_sales = "approve" -> it waits for your approval;  "deny" -> refused, the item is held
 loss_sales = "deny"
-min_profit_pct = 5
+min_profit_pct = 5            # target margin over cost basis, after all fees
+breakeven_after_days = 30     # held this long without a profitable sale -> may sell at break-even (never below)
 # let Claude call earn_approve (each call is still shown to you by Claude Code's permission prompt)
 allow_tool_approval = false
 # addresses/accounts that "transfer" actions may send to
@@ -76,7 +77,8 @@ alert_check_every_s = 60
 order_sync_every_s = 30
 
 [modules.creative]
-mode = "manual"
+# limits: Claude publishes and prices on its own; paid generation APIs only within the USD limits
+mode = "limits"
 currency = "USD"
 default_3d_provider = "meshy"
 cost_per_3d = { meshy = "0.60", tripo = "0.30" }
