@@ -54,3 +54,9 @@ def test_load_config_without_file_uses_safe_defaults(tmp_path, monkeypatch):
     monkeypatch.setenv("EARNMCP_HOME", str(tmp_path / "empty"))
     cfg = load_config()
     assert cfg.dry_run is True and cfg.mode.value == "manual"
+
+
+def test_claude_add_puts_name_before_env(tmp_path):
+    args = cli.claude_add_args("claude", tmp_path)
+    assert args[:4] == ["claude", "mcp", "add", "earnmcp"]
+    assert args.index("earnmcp") < args.index("-e") < args.index("--")

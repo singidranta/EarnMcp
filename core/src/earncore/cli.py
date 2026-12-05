@@ -135,15 +135,20 @@ def server_command() -> list[str]:
     return ["uvx", "--from", REPO, "earnmcp", "serve"]
 
 
+def claude_add_args(claude: str, home: Path) -> list[str]:
+    # the name goes first: `-e` takes several values and would swallow it
+    return [claude, "mcp", "add", "earnmcp", "-s", "user", "-e", f"EARNMCP_HOME={home}",
+            "--", *server_command()]
+
+
 def register_claude(home: Path) -> str:
     claude = shutil.which("claude")
     if not claude:
         cmd = " ".join(server_command())
         return (f"Claude Code CLI not found. Add the server yourself:\n"
-                f"  claude mcp add -s user -e EARNMCP_HOME={home} earnmcp -- {cmd}")
+                f"  claude mcp add earnmcp -s user -e EARNMCP_HOME={home} -- {cmd}")
     subprocess.run([claude, "mcp", "remove", "-s", "user", "earnmcp"], capture_output=True)
-    r = subprocess.run([claude, "mcp", "add", "-s", "user", "-e", f"EARNMCP_HOME={home}",
-                        "earnmcp", "--", *server_command()], capture_output=True, text=True)
+    r = subprocess.run(claude_add_args(claude, home), capture_output=True, text=True)
     if r.returncode != 0:
         return f"claude mcp add failed: {(r.stderr or r.stdout).strip()}"
     return "Connected to Claude Code (user scope): the earnmcp server is available in every project."

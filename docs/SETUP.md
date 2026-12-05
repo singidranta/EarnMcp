@@ -29,13 +29,13 @@ curl -LsSf https://raw.githubusercontent.com/singidranta/EarnMcp/main/install.sh
 `earnmcp init` делает это сам (`claude mcp add -s user ...`) — сервер доступен во всех проектах. Вручную:
 
 ```bash
-claude mcp add -s user -e EARNMCP_HOME=$HOME/.earnmcp earnmcp -- earnmcp serve
+claude mcp add earnmcp -s user -e EARNMCP_HOME=$HOME/.earnmcp -- earnmcp serve
 ```
 
 Без установки (каждый запуск через uvx):
 
 ```bash
-claude mcp add -s user earnmcp -- uvx --from git+https://github.com/singidranta/EarnMcp earnmcp serve
+claude mcp add earnmcp -s user -- uvx --from git+https://github.com/singidranta/EarnMcp earnmcp serve
 ```
 
 Другие MCP-клиенты (Claude Desktop, Cursor и т.п.) — stdio-сервер с командой `earnmcp serve`:
