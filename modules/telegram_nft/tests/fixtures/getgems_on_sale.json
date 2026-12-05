@@ -1,0 +1,53 @@
+{
+  "success": true,
+  "response": {
+    "cursor": null,
+    "items": [
+      {
+        "address": "EQC8w8ABJR9wt3ZoXkgXdJZmQDU1-_rPggTJ5NtWiC0TxIAw",
+        "kind": "CollectionItem",
+        "collectionAddress": "EQAOQdwdw8kGftJCSFgOErM1mBjYPe4DBPq8-AhF6vr9si5N",
+        "collection": {"address": "EQAOQdwdw8kGftJCSFgOErM1mBjYPe4DBPq8-AhF6vr9si5N", "name": "Plush Pepes",
+                       "ownerAddress": null, "description": null, "image": null, "imageSizes": null,
+                       "isVerified": true, "type": "TgGift"},
+        "ownerAddress": "EQB5HQfjevz9su4ZQGcDT_4IB0IUGh5PM2vAXPU2e4O6_d2j",
+        "actualOwnerAddress": "EQB5HQfjevz9su4ZQGcDT_4IB0IUGh5PM2vAXPU2e4O6_d2j",
+        "name": "Plush Pepe #202",
+        "image": null, "imageSizes": null,
+        "attributes": [{"traitType": "Model", "value": "Cozy"}, {"traitType": "Backdrop", "value": "Black"},
+                       {"traitType": "Symbol", "value": "Star"}],
+        "sale": {"type": "FixPriceSale", "fullPrice": "4000000000", "currency": "TON",
+                 "marketplaceFee": "200000000", "marketplaceFeeAddress": "EQB5HQfjevz9su4ZQGcDT_4IB0IUGh5PM2vAXPU2e4O6_d2j",
+                 "royaltyAddress": "EQB5HQfjevz9su4ZQGcDT_4IB0IUGh5PM2vAXPU2e4O6_d2j", "royaltyAmount": "200000000",
+                 "version": "v1,s:x:TON,m:y", "contractType": "sale-contract",
+                 "contractAddress": "EQB5HQfjevz9su4ZQGcDT_4IB0IUGh5PM2vAXPU2e4O6_d2j"}
+      },
+      {
+        "address": "EQAOQdwdw8kGftJCSFgOErM1mBjYPe4DBPq8-AhF6vr9si5N",
+        "kind": "CollectionItem",
+        "collectionAddress": "EQAOQdwdw8kGftJCSFgOErM1mBjYPe4DBPq8-AhF6vr9si5N",
+        "ownerAddress": "EQB5HQfjevz9su4ZQGcDT_4IB0IUGh5PM2vAXPU2e4O6_d2j",
+        "name": "Plush Pepe #303",
+        "image": null, "imageSizes": null,
+        "attributes": [{"traitType": "Model", "value": "Gold"}, {"traitType": "Backdrop", "value": "Black"},
+                       {"traitType": "Symbol", "value": "Star"}],
+        "sale": {"type": "FixPriceSale", "fullPrice": "2500000000", "currency": "TON",
+                 "marketplaceFee": "125000000", "marketplaceFeeAddress": "x", "royaltyAddress": "x",
+                 "royaltyAmount": "125000000", "version": "v2", "contractType": "sale-contract",
+                 "contractAddress": null}
+      },
+      {
+        "address": "EQB5HQfjevz9su4ZQGcDT_4IB0IUGh5PM2vAXPU2e4O6_d2j",
+        "kind": "CollectionItem",
+        "collectionAddress": "EQAOQdwdw8kGftJCSFgOErM1mBjYPe4DBPq8-AhF6vr9si5N",
+        "ownerAddress": "EQB5HQfjevz9su4ZQGcDT_4IB0IUGh5PM2vAXPU2e4O6_d2j",
+        "name": "Plush Pepe #404",
+        "image": null, "imageSizes": null,
+        "attributes": [{"traitType": "Model", "value": "Cozy"}],
+        "sale": {"type": "FixPriceSale", "fullPrice": "100000000000", "currency": "USDT",
+                 "marketplaceFee": "0", "marketplaceFeeAddress": "x", "royaltyAddress": "x",
+                 "royaltyAmount": "0", "version": "v3", "contractType": "sale-contract", "contractAddress": null}
+      }
+    ]
+  }
+}

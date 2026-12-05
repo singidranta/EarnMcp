@@ -1,0 +1,38 @@
+{
+  "results": [
+    {
+      "id": "aaaa8eb4-deac-4ba2-aa5c-ea79c73f0d5b",
+      "tg_id": "5001",
+      "collection_id": "c0ll-plush",
+      "external_collection_number": 101,
+      "owner_id": 6540727795,
+      "name": "Plush Pepe",
+      "photo_url": "https://nft.fragment.com/gift/plushpepe-101.webp",
+      "price": "3.10",
+      "attributes": [
+        {"type": "model", "value": "Cozy", "rarity_per_mille": 15},
+        {"type": "symbol", "value": "Star", "rarity_per_mille": 5},
+        {"type": "backdrop", "value": "Black", "rarity_per_mille": 20}
+      ],
+      "listed_at": "2026-12-04T10:00:00Z",
+      "status": "listed",
+      "animation_url": "https://nft.fragment.com/gift/plushpepe-101.lottie.json",
+      "emoji_id": "5357",
+      "floor_price": "2.9",
+      "unlocks_at": null
+    },
+    {
+      "id": "bbbb1111-2222-3333-4444-555566667777",
+      "external_collection_number": 1,
+      "name": "Plush Pepe",
+      "price": "2.95",
+      "attributes": [
+        {"type": "model", "value": "Cozy", "rarity_per_mille": 15},
+        {"type": "symbol", "value": "Star", "rarity_per_mille": 5},
+        {"type": "backdrop", "value": "Black", "rarity_per_mille": 20}
+      ],
+      "status": "listed",
+      "floor_price": "2.9"
+    }
+  ]
+}
