@@ -102,15 +102,19 @@ class ModuleContext:
 
     def money_action(self, name: str, kind: ActionKind = ActionKind.PURCHASE,
                      description: str = "", simulate: Handler | None = None,
-                     require_approval: bool = False, on_resolved: ResolvedHook | None = None):
+                     require_approval: bool = False, on_resolved: ResolvedHook | None = None,
+                     bookkeeping: bool = False):
         """Declare a handler that moves money. It only ever runs via `run_money_action`.
 
         require_approval: ask the user in every mode (use for commitments with no cost).
         on_resolved: `async (params, status)` called when a pending request is rejected,
-        expires or is denied at approval time, so the module can roll its own state back."""
+        expires or is denied at approval time, so the module can roll its own state back.
+        bookkeeping: only books what already happened (fills, received sales, refunds, cost
+        corrections) and spends nothing, so it runs without approval; cost must be None."""
         def deco(fn: Handler) -> Handler:
-            self._rt.guard.register(MoneyAction(self.name, name, fn, kind, description, simulate,
-                                                require_approval, on_resolved))
+            self._rt.guard.register(MoneyAction(self.name, name, fn, kind, description, simulate=simulate,
+                                                require_approval=require_approval, on_resolved=on_resolved,
+                                                bookkeeping=bookkeeping))
             return fn
         return deco
 

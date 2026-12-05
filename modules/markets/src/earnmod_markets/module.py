@@ -387,7 +387,7 @@ class MarketsModule(Module):
                          simulate=routed(True, trader.paper_cancel, trader.live_cancel),
                          description="cancel an open order and book the refund of its reservation")(
             routed(False, trader.paper_cancel, trader.live_cancel))
-        ctx.money_action("settle_order", kind=ActionKind.OTHER,
+        ctx.money_action("settle_order", kind=ActionKind.OTHER, bookkeeping=True,
                          simulate=routed(True, paper_settle, trader.live_settle),
                          description="book fills / refunds of a resting order into the ledger")(
             routed(False, paper_settle, trader.live_settle))

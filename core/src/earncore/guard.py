@@ -45,6 +45,9 @@ class MoneyAction:
     description: str = ""
     simulate: Handler | None = None
     require_approval: bool = False  # ask the user in every mode (commitments, irreversible steps)
+    # books what already happened (fills of approved orders, received sales, refunds, cost
+    # corrections); spends nothing itself, so it never waits for approval. cost must be None.
+    bookkeeping: bool = False
     on_resolved: ResolvedHook | None = None
 
     @property
@@ -88,6 +91,8 @@ class Guard:
 
     # registry ---------------------------------------------------------------
     def register(self, action: MoneyAction) -> None:
+        if action.bookkeeping and action.require_approval:
+            raise ValueError(f"{action.key}: bookkeeping and require_approval exclude each other")
         if action.key in self.actions:
             raise ValueError(f"money action {action.key} already registered")
         self.actions[action.key] = action
@@ -223,6 +228,8 @@ class Guard:
     def _hard_checks(self, ma: MoneyAction, cost: Money | None, counterparty: str | None) -> str:
         if self.is_stopped():
             return "kill-switch is on (earn_resume to continue)"
+        if ma.bookkeeping and cost is not None:
+            return "bookkeeping actions cannot carry a cost"
         if ma.kind == ActionKind.TRANSFER:
             if not counterparty or counterparty not in self.config.whitelist:
                 return "transfer destination is not in money.whitelist"
@@ -239,6 +246,8 @@ class Guard:
         return ""
 
     def _needs_approval(self, ma: MoneyAction, cost: Money | None) -> tuple[bool, str]:
+        if ma.bookkeeping:
+            return False, ""
         mode = self.mode(ma.module)
         if mode == Mode.MANUAL:
             return True, "mode=manual"
@@ -295,7 +304,7 @@ class Guard:
             except Exception as e:  # noqa: BLE001
                 log.exception("money action %s failed", ma.key)
                 result = ActionResult(ok=False, error=f"{type(e).__name__}: {e}")
-        if result.ok and not result.ledger and cost is not None and cost.amount > 0:
+        if result.ok and result.book_cost and not result.ledger and cost is not None and cost.amount > 0:
             result.ledger = [LedgerEntry(amount=-cost.amount, currency=cost.currency,
                                          category="trade", note=ma.name)]
         for entry in result.ledger:

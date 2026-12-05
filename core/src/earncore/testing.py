@@ -68,3 +68,8 @@ def sent_messages(rt: Runtime) -> list[tuple[str, str | None]]:
 async def run_job(rt: Runtime, name: str) -> None:
     """Run a registered background job once, e.g. run_job(rt, "mymod.collect")."""
     await rt.scheduler.jobs[name].fn()
+
+
+def set_dry_run(rt: Runtime, value: bool) -> None:
+    """Flip the global dry-run switch in a test runtime."""
+    rt.config.dry_run = value

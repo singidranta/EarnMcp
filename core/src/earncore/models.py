@@ -65,6 +65,9 @@ class ActionResult(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
     ledger: list[LedgerEntry] = Field(default_factory=list)
     error: str | None = None
+    # False: an empty `ledger` means nothing was spent (e.g. an order that rests unfilled);
+    # True (default): an empty `ledger` books -cost automatically
+    book_cost: bool = True
 
 
 class Opportunity(BaseModel):

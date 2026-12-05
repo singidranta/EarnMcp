@@ -159,3 +159,27 @@ async def test_require_approval_and_on_resolved(tmp_path):
     rt.storage.execute("UPDATE approvals SET ts='2000-01-01T00:00:00.000Z' WHERE id=?", (d2.approval_id,))
     assert await rt.guard.expire_stale() == 1
     assert seen[-1] == (2, "expired")
+
+
+async def test_bookkeeping_runs_without_approval_and_takes_no_cost(tmp_path):
+    class Book(Module):
+        name = "book"
+
+        def setup(self, ctx):
+            @ctx.money_action("sale", kind=ActionKind.OTHER, bookkeeping=True)
+            async def sale(params):
+                return ActionResult(ledger=[LedgerEntry(amount=Decimal("5"), currency="USD")])
+
+            @ctx.money_action("rest")
+            async def rest(params):
+                return ActionResult(book_cost=False)
+
+    rt, _ = make_runtime_for_test(Book(), tmp_path, mode="manual", dry_run=False)
+    assert (await rt.guard.request("book", "sale", {})).status == "executed"
+    assert (await rt.guard.request("book", "sale", {}, Money(amount=1, currency="USD"))).status == "denied"
+    rt.guard.stop()
+    assert (await rt.guard.request("book", "sale", {})).status == "denied"
+    rt.guard.resume()
+    d = await rt.guard.request("book", "rest", {}, Money(amount=3, currency="USD"))
+    await rt.guard.approve(d.approval_id)
+    assert rt.ledger.pnl()["total"]["USD"] == {"income": "5", "spent": "0", "net": "5"}

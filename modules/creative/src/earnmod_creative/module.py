@@ -206,7 +206,13 @@ class CreativeModule(Module):
             cat.update_asset(job["asset_id"], status="ready", simulated=1)
             return ActionResult(data={"job_id": job["id"], "placeholder": str(path)})
 
+        async def _gen3d_resolved(params: dict[str, Any], status: str) -> None:
+            job = cat.get_job(params["job_id"])
+            if job and job["status"] == "awaiting_approval":
+                cat.update_job(job["id"], status=status)
+
         ctx.money_action("generate_3d", kind=ActionKind.FEE, simulate=_gen3d_simulate,
+                         on_resolved=_gen3d_resolved,
                          description="paid text/image -> 3D generation task")(_gen3d_handler)
 
         async def _refund_handler(params: dict[str, Any]) -> ActionResult:
@@ -222,6 +228,7 @@ class CreativeModule(Module):
                                                     note=f"{job['provider']} refund for failed task")])
 
         ctx.money_action("generation_refund", kind=ActionKind.OTHER, simulate=_refund_handler,
+                         bookkeeping=True,
                          description="book a provider refund for a failed generation")(_refund_handler)
 
         async def _image_handler(params: dict[str, Any], simulate: bool = False) -> ActionResult:
@@ -354,6 +361,7 @@ class CreativeModule(Module):
             return await _sale_handler(params, simulate=True)
 
         ctx.money_action("record_sale", kind=ActionKind.OTHER, simulate=_sale_simulate,
+                         bookkeeping=True,
                          description="book income from a sale")(_sale_handler)
 
         # ============================================================ tools: info

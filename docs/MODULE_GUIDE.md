@@ -22,6 +22,8 @@ Develop on your own branch / git worktree (`git worktree add ../EarnMcp-<name> -
 - `@ctx.money_action(name, kind=ActionKind.PURCHASE|SALE|TRANSFER|FEE|OTHER, simulate=..., require_approval=False, on_resolved=None)` → handler `async (params: dict) -> ActionResult`.
   `require_approval=True` asks the user in every mode — use it for commitments without a cost (bids, accepting work, irreversible steps).
   `on_resolved=async (params, status)` is called when a pending request is rejected / expires / is denied, to roll module state back.
+  `bookkeeping=True` (cost must be None) only books what already happened — fills of approved orders, received sales, refunds, corrections of an estimated cost to the real bill — and runs without approval. Never put spending inside one.
+  `ActionResult(book_cost=False)` with an empty ledger means nothing was spent (otherwise −cost is booked).
   `ctx.approval_status(id)` reads the state of your own approvals.
 - `await ctx.run_money_action(name, params, cost=Money(...), counterparty=None, summary="...")` → dict with `status` = `executed | simulated | pending (+approval_id) | denied | failed`. Return it from your tool as is.
 - `@ctx.background(interval=seconds)` → periodic job (collectors, scanners). Failures back off automatically.
