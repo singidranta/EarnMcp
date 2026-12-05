@@ -11,6 +11,11 @@ mode = "manual"
 # dry_run = true: real handlers are NEVER called, spending is simulated. Global switch wins.
 dry_run = true
 approval_ttl_minutes = 60
+# Never dump at a loss: a sale whose expected proceeds (net of fees) don't cover the item's cost
+# basis + min_profit_pct is NOT run automatically in any mode.
+#   loss_sales = "approve" -> it waits for your approval;  "deny" -> refused, the item is held
+loss_sales = "deny"
+min_profit_pct = 5
 # let Claude call earn_approve (each call is still shown to you by Claude Code's permission prompt)
 allow_tool_approval = false
 # addresses/accounts that "transfer" actions may send to

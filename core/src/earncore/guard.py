@@ -121,6 +121,35 @@ class Guard:
         self.storage.kv_delete(STOP_NS, f"mode:{module}")
         self._log(module, "set_mode", "cleared", "runtime override")
 
+    # no-loss rule -------------------------------------------------------------
+    def loss_policy(self) -> str:
+        """approve (default): a sale below break-even waits for the user in every mode; deny: never."""
+        return str(self.config.raw.get("money", {}).get("loss_sales", "approve"))
+
+    def min_profit_pct(self, module: str) -> Decimal:
+        mod = self.config.module_raw(module).get("min_profit_pct")
+        val = mod if mod is not None else self.config.raw.get("money", {}).get("min_profit_pct", 0)
+        return Decimal(str(val))
+
+    def loss_check(self, ma: MoneyAction, cost_basis: Money | None, proceeds: Money | None) -> str:
+        """Non-empty reason when a sale would not clear break-even (+ min_profit_pct).
+
+        `proceeds` is what the module expects to receive net of all fees; `cost_basis` is what the
+        item cost (purchase price + fees + production cost). Sales must pass both when known."""
+        if ma.kind != ActionKind.SALE or cost_basis is None:
+            return ""
+        if proceeds is None:
+            return f"sale without expected proceeds (cost basis {cost_basis}): cannot verify break-even"
+        if proceeds.currency != cost_basis.currency:
+            return (f"cannot compare proceeds {proceeds} with cost basis {cost_basis}: "
+                    "convert to one currency")
+        need = cost_basis.amount * (1 + self.min_profit_pct(ma.module) / 100)
+        if proceeds.amount < need:
+            return (f"would sell below break-even: proceeds {proceeds} < required "
+                    f"{need.normalize():f} {cost_basis.currency} (cost basis {cost_basis}, "
+                    f"min profit {self.min_profit_pct(ma.module)}%)")
+        return ""
+
     # kill-switch ------------------------------------------------------------
     def is_stopped(self) -> bool:
         return bool(self.storage.kv_get(STOP_NS, STOP_KEY, False)) or \
@@ -137,7 +166,8 @@ class Guard:
     # main entry -------------------------------------------------------------
     async def request(self, module: str, action: str, params: dict[str, Any],
                       cost: Money | None = None, counterparty: str | None = None,
-                      summary: str = "") -> Decision:
+                      summary: str = "", cost_basis: Money | None = None,
+                      proceeds: Money | None = None) -> Decision:
         ma = self.actions.get(f"{module}.{action}")
         if ma is None:
             return Decision("denied", f"unknown money action {module}.{action}")
@@ -147,6 +177,13 @@ class Guard:
             if denied:
                 self._log(module, action, "denied", denied, params)
                 return Decision("denied", denied)
+            loss = self.loss_check(ma, cost_basis, proceeds)
+            if loss:
+                if self.loss_policy() == "deny":
+                    self._log(module, action, "denied", loss, params)
+                    return Decision("denied", loss + " (money.loss_sales = deny: hold and wait)")
+                return await self._make_pending(ma, params, cost, counterparty,
+                                                f"⚠️ LOSS SALE: {summary}", loss)
             need, why = self._needs_approval(ma, cost)
             if need:
                 return await self._make_pending(ma, params, cost, counterparty, summary, why)

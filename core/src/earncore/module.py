@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import logging
+from decimal import Decimal
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
@@ -131,15 +132,25 @@ class ModuleContext:
     # actions ---------------------------------------------------------------
     async def run_money_action(self, action: str, params: dict[str, Any],
                                cost: Money | None = None, counterparty: str | None = None,
-                               summary: str = "") -> dict[str, Any]:
+                               summary: str = "", cost_basis: Money | None = None,
+                               proceeds: Money | None = None) -> dict[str, Any]:
         """Ask the guard to run a money action. Returns a dict ready to return from a tool:
-        status = executed | simulated | pending (approval_id) | denied | failed."""
-        dec = await self._rt.guard.request(self.name, action, params, cost, counterparty, summary)
+        status = executed | simulated | pending (approval_id) | denied | failed.
+
+        For SALE actions pass `cost_basis` (what the item cost incl. fees/production) and
+        `proceeds` (expected to receive, net of all fees): a sale below break-even never runs
+        on its own: it waits for the user (or is denied with money.loss_sales = "deny")."""
+        dec = await self._rt.guard.request(self.name, action, params, cost, counterparty, summary,
+                                           cost_basis=cost_basis, proceeds=proceeds)
         return dec.as_dict()
 
     def approval_status(self, approval_id: str) -> str | None:
         """pending | approved | executed | simulated | failed | rejected | expired | denied (own module only)."""
         return self._rt.guard.approval_status(approval_id, self.name)
+
+    def min_profit_pct(self) -> Decimal:
+        """Minimum margin over cost basis a sale must clear to run without the user."""
+        return self._rt.guard.min_profit_pct(self.name)
 
     async def notify(self, text: str) -> None:
         await self._rt.notifier.send(f"[{self.name}] {text}")

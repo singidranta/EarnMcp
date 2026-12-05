@@ -183,3 +183,32 @@ async def test_bookkeeping_runs_without_approval_and_takes_no_cost(tmp_path):
     d = await rt.guard.request("book", "rest", {}, Money(amount=3, currency="USD"))
     await rt.guard.approve(d.approval_id)
     assert rt.ledger.pnl()["total"]["USD"] == {"income": "5", "spent": "0", "net": "5"}
+
+
+async def test_no_loss_sales(tmp_path):
+    class Seller(Module):
+        name = "seller"
+
+        def setup(self, ctx):
+            @ctx.money_action("sell", kind=ActionKind.SALE)
+            async def sell(params):
+                return ActionResult()
+
+    def usd(x):
+        return Money(amount=Decimal(str(x)), currency="USD")
+
+    rt, ctx = make_runtime_for_test(Seller(), tmp_path, mode="auto", dry_run=False)
+    rt.config.raw["money"]["min_profit_pct"] = 10
+    ok = await rt.guard.request("seller", "sell", {}, cost_basis=usd(100), proceeds=usd(111))
+    assert ok.status == "executed"
+    loss = await rt.guard.request("seller", "sell", {}, cost_basis=usd(100), proceeds=usd(105))
+    assert loss.status == "pending" and "break-even" in loss.reason  # auto mode still asks
+    assert (await rt.guard.request("seller", "sell", {}, cost_basis=usd(100))).status == "pending"
+    rt.config.raw["money"]["loss_sales"] = "deny"
+    assert (await rt.guard.request("seller", "sell", {}, cost_basis=usd(100),
+                                   proceeds=usd(50))).status == "denied"
+    assert (await rt.guard.request("seller", "sell", {}, cost_basis=usd(100),
+                                   proceeds=Money(amount=500, currency="TON"))).status == "denied"
+    rt.config.raw["modules"] = {"seller": {"min_profit_pct": 0}}
+    assert (await rt.guard.request("seller", "sell", {}, cost_basis=usd(100),
+                                   proceeds=usd(100))).status == "executed"
