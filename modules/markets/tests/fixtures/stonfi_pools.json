@@ -1,0 +1,56 @@
+{
+ "pool_list": [
+  {
+   "address": "EQD8TJ8xEWB1SpnRE4d89YO3jl0W0EiBnNS4IBaHaUmdfizE",
+   "router_address": "EQB3ncyBUTjZUA5EnFKR5_EnOMI9V1tTEAAPaiU71gc4TiUt",
+   "reserve0": "1886246827289",
+   "reserve1": "2610215994785099",
+   "token0_address": "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs",
+   "token1_address": "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c",
+   "lp_total_supply": "55055249952",
+   "lp_total_supply_usd": "3768191.420022316",
+   "lp_fee": "20",
+   "protocol_fee": "10",
+   "ref_fee": "10",
+   "protocol_fee_address": "EQCH7wTGv-Ulc8VDAUK0TRavvggQgBQCQMvzdQlC3747IY9e",
+   "collected_token0_protocol_fee": "375716665",
+   "collected_token1_protocol_fee": "591315355644",
+   "lp_price_usd": "68443.816408201198",
+   "apy_1d": "0.386670228",
+   "apy_7d": "0.127284917",
+   "apy_30d": "0.100961234",
+   "volume_24h_usd": "1992652.622932148",
+   "deprecated": false,
+   "popularity_index": 15.769063436,
+   "tags": [
+    "pool:liquidity_provision:not_recommended",
+    "pool:dex_major_version:1",
+    "pool:liquidity:very_high",
+    "pool:type:constant_product"
+   ]
+  },
+  {
+   "address": "EQCq_rpS7wlI59E9wEomK6oQMQLhUB_vrMlUaN-YNh0HXwH1",
+   "router_address": "EQCS4UEa5UaJLzOyyKieqQOQ2P9M-7kXpkO5HnP3Bv250cN3",
+   "is_locked": false,
+   "reserve0": "0",
+   "reserve1": "0",
+   "token0_address": "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs",
+   "token1_address": "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c",
+   "lp_total_supply": "0",
+   "lp_total_supply_usd": "0",
+   "lp_fee": "20",
+   "protocol_fee": "10",
+   "protocol_fee_address": "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c",
+   "collected_token0_protocol_fee": "0",
+   "collected_token1_protocol_fee": "0",
+   "lp_price_usd": "0",
+   "deprecated": false,
+   "tags": [
+    "pool:type:constant_product",
+    "pool:dex_major_version:2",
+    "pool:liquidity:no"
+   ]
+  }
+ ]
+}

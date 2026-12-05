@@ -1,0 +1,159 @@
+[
+ {
+  "address": "EQA-X_yo3fzzbDbJ_0bzFWKqtRuZFIRa1sJsveZJ1YpViO3r",
+  "lt": "92350987000017",
+  "totalSupply": "7748353517984",
+  "type": "volatile",
+  "tradeFee": "0.1",
+  "assets": [
+   {
+    "type": "native",
+    "metadata": {
+     "name": "Toncoin",
+     "symbol": "TON",
+     "image": "https://assets.dedust.io/images/ton.webp",
+     "decimals": 9
+    }
+   },
+   {
+    "type": "jetton",
+    "address": "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs",
+    "metadata": {
+     "name": "Tether USD",
+     "symbol": "USDT",
+     "image": "https://assets.dedust.io/images/usdt.webp",
+     "decimals": 6
+    }
+   }
+  ],
+  "lastPrice": null,
+  "reserves": [
+   "224131114239675",
+   "328325558036"
+  ],
+  "stats": {
+   "fees": [
+    "0",
+    "0"
+   ],
+   "volume": [
+    "0",
+    "0"
+   ]
+  }
+ },
+ {
+  "address": "EQAAABGlCyy4Vd1Vly6ifo-7dsPq8TWRhyOEmw5b22nq5lY3",
+  "lt": "46610822000001",
+  "totalSupply": "1000",
+  "type": "volatile",
+  "tradeFee": "0.25",
+  "assets": [
+   {
+    "type": "native",
+    "metadata": {
+     "name": "Toncoin",
+     "symbol": "TON",
+     "image": "https://assets.dedust.io/images/ton.webp",
+     "decimals": 9
+    }
+   },
+   {
+    "type": "jetton",
+    "address": "EQCeukYgHmFOtvhfUdQXXyE3K2Conq2uX7zONaO-Rvk6QNxL",
+    "metadata": null
+   }
+  ],
+  "lastPrice": null,
+  "reserves": [
+   "9960001",
+   "1"
+  ],
+  "stats": {
+   "fees": [
+    "0",
+    "0"
+   ],
+   "volume": [
+    "0",
+    "0"
+   ]
+  }
+ },
+ {
+  "address": "EQAAAwzl3z6Vhp6rlk_qAUQcpEGAIxRlR3TxB2VTNyGlgA7F",
+  "lt": "83918852000017",
+  "totalSupply": "980000000001000",
+  "type": "volatile",
+  "tradeFee": "0.25",
+  "assets": [
+   {
+    "type": "native",
+    "metadata": {
+     "name": "Toncoin",
+     "symbol": "TON",
+     "image": "https://assets.dedust.io/images/ton.webp",
+     "decimals": 9
+    }
+   },
+   {
+    "type": "jetton",
+    "address": "EQAcHhYbB6TVCTLnWlO4DKaPy9mfeEU9c4o9uLYPlW2VlKGN",
+    "metadata": null
+   }
+  ],
+  "lastPrice": null,
+  "reserves": [
+   "101161896864",
+   "969338933212007"
+  ],
+  "stats": {
+   "fees": [
+    "0",
+    "0"
+   ],
+   "volume": [
+    "0",
+    "0"
+   ]
+  }
+ },
+ {
+  "address": "EQAAA2-wFkNSIoAjlW13CM4IirxE17TsE1nwv2K28BbTKv7j",
+  "lt": "76820246000009",
+  "totalSupply": "8500000000000001000",
+  "type": "volatile",
+  "tradeFee": "0.25",
+  "assets": [
+   {
+    "type": "native",
+    "metadata": {
+     "name": "Toncoin",
+     "symbol": "TON",
+     "image": "https://assets.dedust.io/images/ton.webp",
+     "decimals": 9
+    }
+   },
+   {
+    "type": "jetton",
+    "address": "EQD_5lNDY58ngosi52SEjYGqyUz4YzQ442AyYbmRGkAPGvmG",
+    "metadata": null
+   }
+  ],
+  "lastPrice": null,
+  "reserves": [
+   "32072232264",
+   "7961592002451039816"
+  ],
+  "stats": {
+   "fees": [
+    "0",
+    "0"
+   ],
+   "volume": [
+    "0",
+    "0"
+   ]
+  }
+ }
+]
