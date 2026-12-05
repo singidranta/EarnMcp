@@ -160,7 +160,7 @@ class Guard:
                 margin = Decimal(0)  # held long enough: getting the money back is fine
         need = cost_basis.amount * (1 + margin / 100)
         if proceeds.amount < need:
-            return (f"would sell below the allowed price: proceeds {proceeds} < required "
+            return (f"would sell below break-even + min profit: proceeds {proceeds} < required "
                     f"{need.normalize():f} {cost_basis.currency} (cost basis {cost_basis}, "
                     f"min profit {margin}%)")
         return ""
