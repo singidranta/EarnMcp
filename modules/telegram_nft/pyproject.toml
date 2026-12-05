@@ -1,0 +1,20 @@
+[project]
+name = "earnmod-telegram-nft"
+version = "0.1.0"
+description = "EarnMcp module: Telegram userbot + reselling Telegram Gifts and TON NFTs (Telegram resale, Portals, Getgems)"
+requires-python = ">=3.12"
+# telethon 1.46 ships TL layer 233 (star gift resale, payments.*StarGift*); tonutils 2.x for W5 wallets
+dependencies = ["earncore", "httpx>=0.27", "telethon>=1.46,<2", "tonutils>=2.5,<3"]
+
+[project.entry-points."earnmcp.modules"]
+telegram_nft = "earnmod_telegram_nft.module:TelegramNftModule"
+
+[tool.uv.sources]
+earncore = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/earnmod_telegram_nft"]

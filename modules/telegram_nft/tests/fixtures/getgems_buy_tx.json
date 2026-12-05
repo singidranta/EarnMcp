@@ -1,0 +1,16 @@
+{
+  "success": true,
+  "response": {
+    "uuid": "2f9c3e1a-0000-4000-8000-000000000001",
+    "from": null,
+    "timeout": "1765000000",
+    "list": [
+      {
+        "to": "EQB5HQfjevz9su4ZQGcDT_4IB0IUGh5PM2vAXPU2e4O6_d2j",
+        "amount": "4100000000",
+        "payload": "te6ccgEBAQEADgAAGF/MPRQAAAAAAAAAAA==",
+        "stateInit": null
+      }
+    ]
+  }
+}
