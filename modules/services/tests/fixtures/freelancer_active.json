@@ -1,0 +1,310 @@
+{
+ "status": "success",
+ "result": {
+  "projects": [
+   {
+    "id": 40851900,
+    "title": "US Data Scientists for Hiring",
+    "status": "active",
+    "seo_url": "data-science/Data-Scientists-for-Hiring",
+    "currency": {
+     "id": 1,
+     "code": "USD",
+     "sign": "$",
+     "name": "US Dollar",
+     "exchange_rate": 1.0,
+     "country": "US",
+     "is_external": false,
+     "is_escrowcom_supported": true
+    },
+    "description": "Hiring: Junior & Senior Data Scientists (US-Based)\n\nLocation: United States\nEmployment Type: Full-Time / Contract\nWork Arrangement: Remote / Hybrid (depending on role)\n\nAbout the Opportunity\n\nWe are seeking analytical, detail-oriented, and innovative Data Scientists at both Junior and Senior levels.\n\nThe ideal candidates will be passionate about transforming complex datasets into meaningful insights, developing predictive models, and helping organizations make informed, data-driven decisions.\n\nKey Responsibilities\n\nCollect, clean, process, and analyze structured and unstructured datasets.\n\nDevelop statistical models and machine learning solutions.\n\nIdentify trends, patterns, and opportunities through data analysis.\n\nBuild dashboards, reports, and data visualizations.\n\nCollaborate with cros",
+    "jobs": [
+     {
+      "id": 13,
+      "name": "Python",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "python",
+      "local": false
+     },
+     {
+      "id": 68,
+      "name": "SQL",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "sql",
+      "local": false
+     },
+     {
+      "id": 119,
+      "name": "Statistics",
+      "category": {
+       "id": 5,
+       "name": "Engineering & Science"
+      },
+      "seo_url": "statistics",
+      "local": false
+     },
+     {
+      "id": 707,
+      "name": "Statistical Analysis",
+      "category": {
+       "id": 5,
+       "name": "Engineering & Science"
+      },
+      "seo_url": "statistical_analysis",
+      "local": false
+     },
+     {
+      "id": 737,
+      "name": "SPSS Statistics",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "spss_statistics",
+      "local": false
+     },
+     {
+      "id": 761,
+      "name": "Data Science",
+      "category": {
+       "id": 5,
+       "name": "Engineering & Science"
+      },
+      "seo_url": "data_science",
+      "local": false
+     },
+     {
+      "id": 1383,
+      "name": "Data Visualization",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "data_visualization",
+      "local": false
+     },
+     {
+      "id": 1420,
+      "name": "Data Analysis",
+      "category": {
+       "id": 7,
+       "name": "Business, Accounting, Human Resources & Legal"
+      },
+      "seo_url": "data_analysis",
+      "local": false
+     }
+    ],
+    "submitdate": 1796482828,
+    "preview_description": "Hiring: Junior & Senior Data Scientists (US-Based)\n\nLocation: United States\nEmployment Type: Full-Ti",
+    "deleted": false,
+    "nonpublic": false,
+    "hidebids": false,
+    "type": "fixed",
+    "bidperiod": 7,
+    "budget": {
+     "minimum": 1500.0,
+     "maximum": 3000.0
+    },
+    "featured": false,
+    "urgent": false,
+    "bid_stats": {
+     "bid_count": 26,
+     "bid_avg": 1859.5265384615386
+    },
+    "time_submitted": 1796482828,
+    "time_updated": 1796482828,
+    "upgrades": {
+     "featured": false,
+     "sealed": false,
+     "nonpublic": false,
+     "fulltime": false,
+     "urgent": false,
+     "qualified": false,
+     "NDA": false,
+     "ip_contract": false,
+     "non_compete": false,
+     "project_management": false,
+     "pf_only": false,
+     "premium": false,
+     "enterprise": false
+    },
+    "language": "en",
+    "hireme": false,
+    "frontend_project_status": "open",
+    "location": {
+     "country": {},
+     "timezone": {}
+    },
+    "local": false,
+    "time_free_bids_expire": 1796482948,
+    "pool_ids": [
+     "freelancer"
+    ],
+    "enterprise_ids": [],
+    "is_escrow_project": false,
+    "is_seller_kyc_required": false,
+    "is_buyer_kyc_required": false,
+    "enterprises": [],
+    "group_ids": []
+   },
+   {
+    "id": 40848709,
+    "title": "AI Search for Novel Drugs",
+    "status": "active",
+    "seo_url": "deep-learning/Search-for-Novel-Drugs",
+    "currency": {
+     "id": 11,
+     "code": "INR",
+     "sign": "₹",
+     "name": "Indian Rupee",
+     "exchange_rate": 0.010755,
+     "country": "IN",
+     "is_external": false,
+     "is_escrowcom_supported": false
+    },
+    "description": "I want to build an artificial-intelligence pipeline that can trawl through vast chemical spaces and surface entirely new, previously unreported small-molecule drug candidates. The core objective is straightforward: give me a reproducible system that ingests open-source or proprietary compound libraries, learns the underlying structure–activity relationships, and highlights molecules with the highest therapeutic promise.\n\nYou are free to combine state-of-the-art techniques—graph neural networks, generative models, reinforcement learning, molecular docking, or any other approach that convincingly improves hit quality—so long as everything is transparent and can be re-run on my side. Python, PyTorch, TensorFlow, DeepChem, RDKit, and related cheminformatics or ML toolkits are all acceptable; p",
+    "jobs": [
+     {
+      "id": 13,
+      "name": "Python",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "python",
+      "local": false
+     },
+     {
+      "id": 119,
+      "name": "Statistics",
+      "category": {
+       "id": 5,
+       "name": "Engineering & Science"
+      },
+      "seo_url": "statistics",
+      "local": false
+     },
+     {
+      "id": 292,
+      "name": "Machine Learning (ML)",
+      "category": {
+       "id": 104,
+       "name": "Artificial Intelligence"
+      },
+      "seo_url": "machine_learning",
+      "local": false
+     },
+     {
+      "id": 334,
+      "name": "Data Mining",
+      "category": {
+       "id": 5,
+       "name": "Engineering & Science"
+      },
+      "seo_url": "data_mining",
+      "local": false
+     },
+     {
+      "id": 1189,
+      "name": "Tensorflow",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "tensorflow",
+      "local": false
+     },
+     {
+      "id": 1199,
+      "name": "Pytorch",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "pytorch",
+      "local": false
+     },
+     {
+      "id": 1601,
+      "name": "Deep Learning",
+      "category": {
+       "id": 5,
+       "name": "Engineering & Science"
+      },
+      "seo_url": "deep_learning",
+      "local": false
+     },
+     {
+      "id": 2961,
+      "name": "Reinforcement Learning",
+      "category": {
+       "id": 104,
+       "name": "Artificial Intelligence"
+      },
+      "seo_url": "reinforcement_learning",
+      "local": false
+     }
+    ],
+    "submitdate": 1796480617,
+    "preview_description": "I want to build an artificial-intelligence pipeline that can trawl through vast chemical spaces and ",
+    "deleted": false,
+    "nonpublic": false,
+    "hidebids": false,
+    "type": "fixed",
+    "bidperiod": 7,
+    "budget": {
+     "minimum": 12500.0,
+     "maximum": 37500.0
+    },
+    "featured": false,
+    "urgent": false,
+    "bid_stats": {
+     "bid_count": 60,
+     "bid_avg": 21572.85
+    },
+    "time_submitted": 1796480617,
+    "time_updated": 1796480617,
+    "upgrades": {
+     "featured": false,
+     "sealed": false,
+     "nonpublic": false,
+     "fulltime": false,
+     "urgent": false,
+     "qualified": false,
+     "NDA": false,
+     "ip_contract": false,
+     "non_compete": false,
+     "project_management": false,
+     "pf_only": false,
+     "premium": false,
+     "enterprise": false
+    },
+    "language": "en",
+    "hireme": false,
+    "frontend_project_status": "open",
+    "location": {
+     "country": {},
+     "timezone": {}
+    },
+    "local": false,
+    "time_free_bids_expire": 1796303235,
+    "pool_ids": [
+     "freelancer"
+    ],
+    "enterprise_ids": [],
+    "is_escrow_project": false,
+    "is_seller_kyc_required": false,
+    "is_buyer_kyc_required": false,
+    "enterprises": [],
+    "group_ids": []
+   }
+  ],
+  "total_count": 2
+ }
+}

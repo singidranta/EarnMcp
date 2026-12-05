@@ -1,0 +1,117 @@
+{
+ "total_count": 4,
+ "incomplete_results": false,
+ "items": [
+  {
+   "url": "https://api.github.com/repos/limitlessprojects/Go-Hybrid/issues/5166",
+   "repository_url": "https://api.github.com/repos/limitlessprojects/Go-Hybrid",
+   "html_url": "https://github.com/limitlessprojects/Go-Hybrid/issues/5166",
+   "id": 6812390620,
+   "number": 5166,
+   "title": "[wildcard] The close right is a loan: linear close-ownership for channels — flip GUARANTEES row 16 from \"No claim\" to a checked guarantee",
+   "labels": [
+    {
+     "name": "💎 Bounty",
+     "description": "$500 Hybrid Bounty pool, see BOUNTY.md. Payouts ride the top-10 ladder."
+    },
+    {
+     "name": "wildcard",
+     "description": "Wildcard Track proposal ($500) — revolutionary/contrarian/high-risk ideas"
+    }
+   ],
+   "state": "open",
+   "comments": 1,
+   "created_at": "2026-12-05T13:45:43Z",
+   "updated_at": "2026-12-05T14:55:13Z",
+   "body": "### The idea, in a paragraph\n\nToday `close(ch)` is the one channel operation the Tier-0 checker refuses to look at: GUARANTEES row 16 states the checker \"proves value sendability, not send/close protocol ordering,\" so send-on-closed-channel and double-close — both runtime panics in Go, both reachable in programs the checker accepts with 0 diagnostics — are declared out of scope. The proposal: **make the right to close a channel a linear capability that is minted with the channel and consumed by `close`.** Sends merely *borrow* the channel; the close capability is a separate, non-copyable token (working name: the *seal*) that lives in exactly one binding at a time, moves like an owned value (O5 rules), and is destroyed by closing. In the checked subset — where every send on a channel is lex",
+   "assignees": [],
+   "author_association": "NONE",
+   "user": {
+    "login": "rumangsanya",
+    "type": "User"
+   }
+  },
+  {
+   "url": "https://api.github.com/repos/limitlessprojects/Go-Hybrid/issues/5147",
+   "repository_url": "https://api.github.com/repos/limitlessprojects/Go-Hybrid",
+   "html_url": "https://github.com/limitlessprojects/Go-Hybrid/issues/5147",
+   "id": 6809507637,
+   "number": 5147,
+   "title": "[wildcard] Infer disjoint output slices for tab expansion from constant-size chunk summaries",
+   "labels": [
+    {
+     "name": "💎 Bounty",
+     "description": "$500 Hybrid Bounty pool, see BOUNTY.md. Payouts ride the top-10 ladder."
+    },
+    {
+     "name": "wildcard",
+     "description": "Wildcard Track proposal ($500) — revolutionary/contrarian/high-risk ideas"
+    }
+   ],
+   "state": "open",
+   "comments": 2,
+   "created_at": "2026-12-05T09:15:06Z",
+   "updated_at": "2026-12-05T10:15:53Z",
+   "body": "### The idea, in a paragraph\n\nLet a Hybrid task derive its output slice before running a variable-rate emitter, even when its output length depends on the preceding input. Try ASCII tab expansion first. For fixed tab width w, ordinary bytes advance one column, LF resets the column, and TAB advances to the next multiple of w. An ordered scan over chunk summaries supplies each writer with its entry phase and exact byte offset. The writers then expand independently into disjoint slices of a single allocation.\n\n### Which assumption it breaks\n\nPartitioning the output need not require a fixed emission rate. #4593 addresses fixed-rate output and #4926 checks streaming equivalence. Here the quantity to infer is the exclusive write range of each variable-rate chunk. For width 4 and input xx followe",
+   "assignees": [],
+   "author_association": "NONE",
+   "user": {
+    "login": "thesnowf",
+    "type": "User"
+   }
+  },
+  {
+   "url": "https://api.github.com/repos/madin-ll/bounty-pipeline-e2e-verify/issues/1",
+   "repository_url": "https://api.github.com/repos/madin-ll/bounty-pipeline-e2e-verify",
+   "html_url": "https://github.com/madin-ll/bounty-pipeline-e2e-verify/issues/1",
+   "id": 6582907831,
+   "number": 1,
+   "title": "💎 Bounty $50: parse_duration drops the days (d) unit",
+   "labels": [
+    {
+     "name": "💎 Bounty",
+     "description": "Paid bounty task"
+    }
+   ],
+   "state": "open",
+   "comments": 22,
+   "created_at": "2026-11-24T13:30:46Z",
+   "updated_at": "2026-12-05T15:00:29Z",
+   "body": "## Steps to reproduce\n1. Run `pytest -q`\n2. Call `parse_duration(\"1d\")` -> returns `0` instead of `86400`\n3. Call `parse_duration(\"2d4h\")` -> returns `14400` instead of `187200`\n\n```python\nassert parse_duration('1d') == 86400\n```\nAffected file: `duration_utils.py`",
+   "assignees": [],
+   "author_association": "OWNER",
+   "user": {
+    "login": "madin-ll",
+    "type": "User"
+   }
+  },
+  {
+   "url": "https://api.github.com/repos/madin-ll/bounty-pipeline-e2e-verify/issues/1",
+   "repository_url": "https://api.github.com/repos/madin-ll/bounty-pipeline-e2e-verify",
+   "html_url": "https://github.com/madin-ll/bounty-pipeline-e2e-verify/pull/2",
+   "id": 1,
+   "number": 2,
+   "title": "PR /claim #1",
+   "labels": [
+    {
+     "name": "💎 Bounty",
+     "description": "Paid bounty task"
+    }
+   ],
+   "state": "open",
+   "comments": 22,
+   "created_at": "2026-11-24T13:30:46Z",
+   "updated_at": "2026-12-05T15:00:29Z",
+   "body": "## Steps to reproduce\n1. Run `pytest -q`\n2. Call `parse_duration(\"1d\")` -> returns `0` instead of `86400`\n3. Call `parse_duration(\"2d4h\")` -> returns `14400` instead of `187200`\n\n```python\nassert parse_duration('1d') == 86400\n```\nAffected file: `duration_utils.py`",
+   "assignees": [],
+   "author_association": "OWNER",
+   "user": {
+    "login": "madin-ll",
+    "type": "User"
+   },
+   "pull_request": {
+    "url": "x"
+   }
+  }
+ ]
+}
