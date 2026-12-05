@@ -8,3 +8,4 @@ data/
 config.toml
 *.session
 *.session-journal
+.claude/worktrees/

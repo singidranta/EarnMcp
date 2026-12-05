@@ -79,3 +79,22 @@ def test_modules_respect_contract():
             if isinstance(node, ast.Attribute) and node.attr in FORBIDDEN_ATTRS:
                 problems.append(f"{py}:{node.lineno}: uses .{node.attr}")
     assert not problems, "\n".join(problems)
+
+
+def test_earn_prompt_and_journal(tmp_path):
+    import asyncio
+
+    from earncore.server import build_server
+
+    rt, _ = make_runtime_for_test(None, tmp_path)
+    srv = build_server(rt)
+
+    async def go():
+        prompts = {p.name for p in await srv.list_prompts()}
+        assert "earn" in prompts
+        await srv.call_tool("earn_journal_add", {"note": "tried X", "follow_up": "check Y"})
+        res = await srv.call_tool("earn_journal", {})
+        return res
+
+    res = asyncio.run(go())
+    assert "tried X" in str(res)

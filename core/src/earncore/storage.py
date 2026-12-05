@@ -53,6 +53,13 @@ CREATE TABLE IF NOT EXISTS actions_log (
     params TEXT,
     result TEXT
 );
+CREATE TABLE IF NOT EXISTS journal (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    module TEXT,
+    note TEXT NOT NULL,
+    follow_up TEXT
+);
 CREATE TABLE IF NOT EXISTS kv (
     namespace TEXT NOT NULL,
     key TEXT NOT NULL,

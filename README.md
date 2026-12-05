@@ -12,7 +12,8 @@ cp .env.example .env                 # secrets
 uv run --all-packages pytest -q
 claude mcp add earnmcp -- uv run --all-packages --directory "$PWD" earnmcp
 ```
-In Claude Code: `earn_status`, `earn_opportunities`, `earn_pnl`.
+In Claude Code just say **«зарабатывай»** (or run `/mcp__earnmcp__earn [focus]`): Claude reads the
+playbook, checks modules, finds opportunities, acts within your limits, keeps a journal and reports P&L.
 
 ## You stay in control
 - Starts in `dry_run = true`: nothing real happens until you switch it off in `config.toml`.

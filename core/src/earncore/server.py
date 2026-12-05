@@ -25,6 +25,7 @@ from earncore.secrets import install_log_masking
 INSTRUCTIONS = """EarnMcp: tools for making money across several modules (tools are prefixed by module).
 Every action that spends or moves money goes through a guard: it may run, be simulated (dry run),
 wait for the user's approval (status=pending, approval_id) or be denied. Never try to get around it.
+When the user asks you to earn money ("earn", "зарабатывай"), call earn_playbook first and follow it.
 Start with earn_status, look for earn_opportunities, and report profit honestly with earn_pnl.
 Approvals are given by the user (Telegram bot or `earnmcp approve <id>`), not by you."""
 
@@ -44,6 +45,25 @@ def build_server(rt: Runtime) -> MCPServer:
         for t in ctx.tools:
             server.add_tool(t.fn, name=t.name, description=t.description)
     return server
+
+
+EARN_PROMPT = """You are running EarnMcp: your job in this session is to make real, net-positive money
+for the user with the tools of this server, safely and honestly.
+
+Loop until the user stops you or there is nothing sensible left to do:
+1. earn_status: which modules are up, their mode, dry_run, limits, balances, failed modules.
+   If a module needs setup (login, API key), tell the user exactly what to do, then continue with the rest.
+2. earn_journal: read your previous notes (strategies tried, what worked, open positions, follow-ups).
+3. earn_opportunities + each module's own analysis tools: find concrete opportunities. Verify each one
+   yourself (fresh prices, fees, liquidity, platform rules) instead of trusting a single number.
+4. Act only where expected profit after all fees is clearly positive and the risk fits the bankroll.
+   Prefer many small, liquid, reversible bets over one big one. Never exceed limits, never try to get
+   around the guard. status=pending means the user must approve: tell them what and why, in one line.
+5. Follow up on earlier actions: list bought items for sale, deliver accepted work, record payments.
+6. earn_journal_add: write down what you did, why, and what to check next time.
+7. Finish with a short report: actions taken, money in/out (earn_pnl; mention when it is simulated),
+   pending approvals, and the next best steps.
+{focus}"""
 
 
 def register_core_tools(server: MCPServer, rt: Runtime) -> None:
@@ -111,6 +131,31 @@ def register_core_tools(server: MCPServer, rt: Runtime) -> None:
         async def earn_approve(approval_id: str) -> dict[str, Any]:
             """Approve a pending money action. Call ONLY when the user explicitly told you to."""
             return (await g.approve(approval_id)).as_dict()
+
+    @server.prompt(name="earn", description="Start an autonomous money-making session across all modules")
+    def earn(focus: str = "") -> str:
+        return EARN_PROMPT.format(focus=f"\nUser focus for this session: {focus}" if focus else "")
+
+    @server.tool()
+    async def earn_playbook() -> str:
+        """How to run a money-making session with this server. Read it when the user says 'earn'/'зарабатывай'."""
+        return EARN_PROMPT.format(focus="")
+
+    @server.tool()
+    async def earn_journal(limit: int = 30, module: str | None = None) -> list[dict[str, Any]]:
+        """Your notes from earlier sessions (newest first): strategies, positions, follow-ups."""
+        if module:
+            return rt.storage.query("SELECT * FROM journal WHERE module=? ORDER BY id DESC LIMIT ?",
+                                    (module, limit))
+        return rt.storage.query("SELECT * FROM journal ORDER BY id DESC LIMIT ?", (limit,))
+
+    @server.tool()
+    async def earn_journal_add(note: str, module: str | None = None,
+                               follow_up: str | None = None) -> dict[str, Any]:
+        """Save a note for future sessions: what you did and why, and what to check next (follow_up)."""
+        cur = rt.storage.execute("INSERT INTO journal(module,note,follow_up) VALUES(?,?,?)",
+                                 (module, note, follow_up))
+        return {"id": cur.lastrowid}
 
     @server.tool()
     async def earn_reject(approval_id: str) -> dict[str, Any]:
