@@ -1,0 +1,99 @@
+# Copy to config.toml and edit. Secrets go to .env, never here.
+
+[core]
+data_dir = "data"
+
+[money]
+# manual: every money action needs your approval
+# limits: runs alone within limits below, asks above them
+# auto:   runs alone within bankroll; only kill-switch/bankroll stop it
+mode = "manual"
+# dry_run = true: real handlers are NEVER called, spending is simulated. Global switch wins.
+dry_run = true
+approval_ttl_minutes = 60
+# let Claude call earn_approve (each call is still shown to you by Claude Code's permission prompt)
+allow_tool_approval = false
+# addresses/accounts that "transfer" actions may send to
+whitelist = []
+
+[money.limits.per_action]
+TON = 5
+USDT = 20
+USD = 5
+STARS = 1000
+
+[money.limits.daily]
+TON = 20
+USDT = 100
+USD = 20
+STARS = 3000
+
+[money.limits.bankroll]   # max total net spend ever, per currency
+TON = 50
+USDT = 200
+USD = 100
+STARS = 10000
+
+[notify.telegram_bot]      # approvals with buttons + /stop /resume /pending /status /pnl /mode
+enabled = false
+token_env = "EARN_BOT_TOKEN"
+chat_id_env = "EARN_BOT_CHAT_ID"
+
+[modules]
+enabled = ["telegram_nft", "markets", "creative", "services"]   # "template" = example module
+
+# Every module starts in manual mode. Loosen one by one when you trust it:
+# mode = "limits" -> runs alone within its limits, asks above them.
+# Details for each module: modules/<name>/README.md
+
+[modules.telegram_nft]
+mode = "manual"
+watch_collections = ["Plush Pepe", "Durov's Cap"]
+collect_every_s = 900
+lookback_hours = 48
+min_discount_pct = 15
+max_price = { STARS = 3000, TON = 20 }
+markets = ["telegram", "portals", "getgems"]
+fees_from_app_config = true
+ton_testnet = false
+
+[modules.markets]
+mode = "manual"
+exchanges = ["binance", "bybit", "okx"]
+default_exchange = "binance"
+quote = "USDT"
+universe = ["BTC/USDT", "ETH/USDT", "SOL/USDT", "XRP/USDT", "BNB/USDT", "DOGE/USDT", "TON/USDT"]
+paper_balances = { USDT = 10000 }
+max_slippage_pct = 0.5
+min_spread_pct = 0.15
+min_funding_apr_pct = 15
+alert_check_every_s = 60
+order_sync_every_s = 30
+
+[modules.creative]
+mode = "manual"
+currency = "USD"
+default_3d_provider = "meshy"
+cost_per_3d = { meshy = "0.60", tripo = "0.30" }
+cost_per_image = "0.08"
+image_model = "gpt-image-1"
+watch_queries = ["low poly props", "stylized fantasy weapons", "isometric game assets"]
+research_every_s = 21600
+max_supply = 50
+min_median_price = "5"
+sync_sales_every_s = 0
+
+[modules.services]
+mode = "manual"            # proposals/accepting jobs always ask anyway
+fetch_every_s = 1800
+max_submissions_per_day = 5
+min_minutes_between_submissions = 20
+notify_min_score = 70
+append_disclosure = true
+skills = ["python", "typescript", "javascript", "scraping", "automation", "bot", "translation", "copywriting", "data"]
+[modules.services.remoteok]
+enabled = false
+
+[modules.template]
+mode = "auto"
+collect_every_s = 600

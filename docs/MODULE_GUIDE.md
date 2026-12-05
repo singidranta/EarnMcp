@@ -6,6 +6,7 @@ uv run python scripts/new_module.py <name>
 uv sync --all-packages
 ```
 Add `<name>` to `[modules].enabled` in `config.toml` and a `[modules.<name>]` section for its settings.
+To ship it to users, see the "new module" line in `CLAUDE.md` (root dependency, env template, config template, `MODULES` in `cli.py`).
 Develop on your own branch / git worktree (`git worktree add ../EarnMcp-<name> -b mod/<name>`).
 
 ## 2. The contract (`earncore.module.Module`)

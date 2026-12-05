@@ -9,8 +9,7 @@ different modules in parallel.
 - Work only inside **your** `modules/<name>/`. Do not edit other modules.
 - `core/` is shared. Change it only when your module truly needs it: a small, separate commit
   with tests, backward compatible, described in the commit message. Never weaken the guard.
-- Don't edit the root `pyproject.toml` for module dependencies: put them in your module's
-  `pyproject.toml` (the workspace picks up `modules/*` automatically).
+- Module dependencies go in your module's `pyproject.toml`, never in the root one.
 - Your tools are named `<module>_<tool>`. Your tables via `ctx.store` (`{t:name}`), your files in `ctx.data_dir`.
 
 ## Money rules (enforced by tests and review)
@@ -27,6 +26,7 @@ different modules in parallel.
 ## Commands
 - `uv sync --all-packages` — install core + all modules
 - `uv run --all-packages pytest -q` — all tests (must pass before you commit)
-- `uv run --all-packages earnmcp status|pending|approve <id>|pnl` — human-side CLI
+- `uv run --all-packages earnmcp doctor|status|pending|approve <id>|pnl|call <tool> k=v` — CLI (`core/src/earncore/cli.py`)
+- A new module must also be added to the root `pyproject.toml` dependencies + `[tool.uv.sources]`, its secrets to `core/src/earncore/templates/env.example` (group `# --- <module>: ...`) its config block to `templates/config.example.toml` and a line to `MODULES` in `cli.py` — one small core commit, so `uv tool install` and `earnmcp init` pick it up.
 - `uv run python scripts/new_module.py <name>` — new module from the template
 - Read `docs/MODULE_GUIDE.md` before writing a module; your direction's brief is in `docs/DIRECTIONS.md`.

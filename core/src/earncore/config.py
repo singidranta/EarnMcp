@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import tomllib
+from importlib import resources
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -14,18 +15,27 @@ from typing import Any
 
 from earncore.models import Mode
 
-DEFAULT_CONFIG_NAMES = ("config.toml",)
+DEFAULT_HOME = Path("~/.earnmcp").expanduser()
 
 
-def _find_root() -> Path:
+def template_text(name: str) -> str:
+    """Packaged templates: config.example.toml, env.example."""
+    return (resources.files("earncore") / "templates" / name).read_text()
+
+
+def find_home() -> Path:
+    """Where config.toml, .env and data/ live.
+
+    EARNMCP_HOME, else the nearest directory up from cwd with a config.toml (a repo checkout),
+    else ~/.earnmcp (what `earnmcp init` creates)."""
     env = os.environ.get("EARNMCP_HOME")
     if env:
         return Path(env).expanduser().resolve()
     here = Path.cwd()
     for p in (here, *here.parents):
-        if (p / "config.toml").exists() or (p / "config.example.toml").exists():
+        if (p / "config.toml").exists():
             return p
-    return here
+    return DEFAULT_HOME
 
 
 def load_dotenv(path: Path) -> None:
@@ -91,14 +101,13 @@ class Config:
 def load_config(path: str | Path | None = None) -> Config:
     if path is None:
         env = os.environ.get("EARNMCP_CONFIG")
-        root = _find_root()
-        path = Path(env) if env else root / "config.toml"
-        if not Path(path).exists():
-            path = root / "config.example.toml"
+        path = Path(env) if env else find_home() / "config.toml"
     path = Path(path).expanduser().resolve()
     root = path.parent
     load_dotenv(root / ".env")
-    raw: dict[str, Any] = tomllib.loads(path.read_text()) if path.exists() else {}
+    # no config yet (before `earnmcp init`): run on the packaged defaults (dry run, manual)
+    text = path.read_text() if path.exists() else template_text("config.example.toml")
+    raw: dict[str, Any] = tomllib.loads(text)
 
     core = raw.get("core", {})
     money = raw.get("money", {})

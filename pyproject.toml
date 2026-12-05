@@ -1,21 +1,43 @@
 [project]
-name = "earnmcp-workspace"
-version = "0.1.0"
-description = "EarnMcp workspace root: core platform + money-making modules"
+name = "earnmcp"
+version = "0.2.0"
+description = "MCP server that lets Claude make money: Telegram gifts/TON NFT, crypto markets, AI 3D assets, paid tasks — behind a money guard"
+readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12"
-dependencies = ["earncore"]
+dependencies = [
+    "earncore",
+    "earnmod-telegram-nft",
+    "earnmod-markets",
+    "earnmod-creative",
+    "earnmod-services",
+]
+
+[project.scripts]
+earnmcp = "earncore.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/singidranta/EarnMcp"
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-asyncio>=0.24"]
 
-[tool.uv]
-package = false
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true   # meta-package: the code lives in core/ and modules/
 
 [tool.uv.workspace]
 members = ["core", "modules/*"]
 
 [tool.uv.sources]
 earncore = { workspace = true }
+earnmod-telegram-nft = { workspace = true }
+earnmod-markets = { workspace = true }
+earnmod-creative = { workspace = true }
+earnmod-services = { workspace = true }
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

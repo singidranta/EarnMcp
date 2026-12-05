@@ -42,34 +42,53 @@ dry_run (по умолчанию ВКЛ) — настоящие операции
 - Ключи бирж — только без права вывода. Секреты лежат в `.env`, маскируются в логах и не возвращаются инструментами.
 - Всё пишется в журнал действий и учёт денег (`earn_pnl`, `earn_ledger`), реальное и симулированное отдельно.
 
-## Быстрый старт
+## Установка
 
-Нужны Python 3.12+, [uv](https://docs.astral.sh/uv/) и [Claude Code](https://claude.com/claude-code).
+Одной командой (Linux/macOS; поставит [uv](https://docs.astral.sh/uv/), если его нет, и запустит мастер):
 
 ```bash
-git clone https://github.com/singidranta/EarnMcp.git
-cd EarnMcp
-uv sync --all-packages
-cp config.example.toml config.toml     # лимиты, режимы, модули
-cp .env.example .env                   # ключи (можно пока пустые)
-uv run --all-packages pytest -q        # тесты
-claude                                 # в папке проекта; разреши сервер earnmcp
+curl -LsSf https://raw.githubusercontent.com/singidranta/EarnMcp/main/install.sh | sh
 ```
 
-Сервер уже прописан в [`.mcp.json`](.mcp.json). В Claude Code напиши **«зарабатывай»**
+Или, если uv уже есть:
+
+```bash
+uv tool install git+https://github.com/singidranta/EarnMcp
+earnmcp init
+```
+
+Мастер `earnmcp init`:
+1. спросит, какие модули включить;
+2. попросит ключи (Enter — пропустить; хранятся только в `~/.earnmcp/.env`, права 600);
+3. предложит войти в Telegram (номер → код из приложения → пароль 2FA);
+4. сам подключит сервер к [Claude Code](https://claude.com/claude-code) для всех проектов;
+5. покажет, чего ещё не хватает каждому модулю.
+
+Дальше открой Claude Code в любой папке и скажи **«зарабатывай»**
 (или `/mcp__earnmcp__earn` с фокусом, например `/mcp__earnmcp__earn только services`).
 
-Подробная настройка каждого модуля, бота подтверждений и перехода на реальные деньги — **[docs/SETUP.md](docs/SETUP.md)**.
+`services` и `markets` работают вообще без ключей. Всё начинается в режиме симуляции (`dry_run`) —
+реальные деньги не двигаются, пока ты сам не выключишь его в `~/.earnmcp/config.toml`.
+
+| Команда | Что делает |
+|---|---|
+| `earnmcp init` | мастер настройки (можно запускать повторно — поменять модули и ключи) |
+| `earnmcp doctor` | что каждому модулю ещё нужно, простыми словами |
+| `earnmcp login telegram` | войти в Telegram-аккаунт |
+| `earnmcp call <tool> k=v` | вызвать любой инструмент из терминала: `earnmcp call markets_ticker symbol=TON/USDT` |
+| `uv tool upgrade earnmcp` | обновиться |
+
+Подробно о каждом модуле, боте подтверждений и переходе на реальные деньги — **[docs/SETUP.md](docs/SETUP.md)**.
 
 ## Управление (человеческая сторона)
 
 ```bash
-uv run --all-packages earnmcp status        # модули, режимы, лимиты, балансы
-uv run --all-packages earnmcp pending       # что ждёт подтверждения
-uv run --all-packages earnmcp approve <id>  # подтвердить
-uv run --all-packages earnmcp reject <id>   # отклонить
-uv run --all-packages earnmcp pnl [--simulated]
-uv run --all-packages earnmcp stop | resume # стоп-кран (или файл data/STOP)
+earnmcp status        # модули, режимы, лимиты, балансы (JSON)
+earnmcp pending       # что ждёт подтверждения
+earnmcp approve <id>  # подтвердить
+earnmcp reject <id>   # отклонить
+earnmcp pnl [--simulated]
+earnmcp stop | resume # стоп-кран (или файл ~/.earnmcp/data/STOP)
 ```
 
 Telegram-бот подтверждений: кнопки ✅/❌ и команды `/pending /status /pnl /stop /resume /mode`.
@@ -82,6 +101,16 @@ modules/<name>/       модули-плагины, по одному на нап
 modules/_template/    шаблон нового модуля
 scripts/new_module.py создать модуль из шаблона
 docs/                 SETUP (настройка), ARCHITECTURE (для разработчиков), MODULE_GUIDE, DIRECTIONS
+```
+
+Разработка из исходников:
+
+```bash
+git clone https://github.com/singidranta/EarnMcp.git && cd EarnMcp
+uv sync --all-packages
+uv run --all-packages pytest -q
+cp config.example.toml config.toml && cp .env.example .env   # конфиг рядом с кодом (вместо ~/.earnmcp)
+claude      # в папке проекта сервер подключается через .mcp.json
 ```
 
 Новый модуль: `uv run python scripts/new_module.py <name>` → [docs/MODULE_GUIDE.md](docs/MODULE_GUIDE.md).

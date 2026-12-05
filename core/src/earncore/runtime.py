@@ -85,13 +85,16 @@ class Runtime:
         self.modules[module.name] = ctx
         return ctx
 
-    async def start(self) -> None:
+    async def start(self, background: bool = True) -> None:
+        """Start modules; background=False (CLI one-shots) skips jobs and the bot poller."""
         for name, ctx in list(self.modules.items()):
             try:
                 await ctx.module.start(ctx)
             except Exception as e:  # noqa: BLE001
                 self.errors[name] = mask(f"start: {type(e).__name__}: {e}")
                 log.error("module %s failed start:\n%s", name, mask(traceback.format_exc()))
+        if not background:
+            return
         if "core.expire_approvals" not in self.scheduler.jobs:
             self.scheduler.add("core.expire_approvals", self._expire, 60)
         self.scheduler.start()

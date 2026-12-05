@@ -1,17 +1,7 @@
-"""MCP server entry point + a small CLI for the human side (approvals, kill-switch).
-
-    earnmcp                 run the MCP server over stdio (what Claude Code launches)
-    earnmcp status|pnl|pending
-    earnmcp approve <id> | reject <id> | stop | resume
-"""
+"""The MCP server: core `earn_*` tools, module tools and the `earn` prompt. CLI is in cli.py."""
 
 from __future__ import annotations
 
-import argparse
-import asyncio
-import json
-import logging
-import sys
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -20,7 +10,6 @@ from mcp.server.mcpserver import MCPServer
 from earncore.config import Config, load_config
 from earncore.models import Mode, Opportunity, rank_value
 from earncore.runtime import Runtime
-from earncore.secrets import install_log_masking
 
 INSTRUCTIONS = """EarnMcp: tools for making money across several modules (tools are prefixed by module).
 Every action that spends or moves money goes through a guard: it may run, be simulated (dry run),
@@ -170,58 +159,5 @@ def make_runtime(config: Config | None = None) -> Runtime:
     return rt
 
 
-def _print(obj: Any) -> None:
-    print(json.dumps(obj, indent=2, ensure_ascii=False, default=str))
-
-
-async def _cli(args: argparse.Namespace) -> int:
-    rt = make_runtime()
-    g = rt.guard
-    if args.cmd == "status":
-        _print(await rt.status())
-    elif args.cmd == "pnl":
-        _print(rt.ledger.pnl(simulated=args.simulated))
-    elif args.cmd == "pending":
-        _print(g.pending())
-    elif args.cmd == "approve":
-        await rt.start()  # modules may need live clients to execute
-        try:
-            _print((await g.approve(args.id)).as_dict())
-        finally:
-            await rt.stop()
-    elif args.cmd == "reject":
-        _print((await g.reject(args.id)).as_dict())
-    elif args.cmd == "stop":
-        g.stop("cli")
-        print("kill-switch ON")
-    elif args.cmd == "resume":
-        g.resume()
-        print("kill-switch OFF")
-    return 0
-
-
-def main(argv: list[str] | None = None) -> None:
-    # stdout belongs to the MCP protocol: logs go to stderr
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr,
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    install_log_masking()
-    p = argparse.ArgumentParser(prog="earnmcp")
-    sub = p.add_subparsers(dest="cmd")
-    sub.add_parser("serve")
-    sub.add_parser("status")
-    pp = sub.add_parser("pnl")
-    pp.add_argument("--simulated", action="store_true")
-    sub.add_parser("pending")
-    for c in ("approve", "reject"):
-        sub.add_parser(c).add_argument("id")
-    sub.add_parser("stop")
-    sub.add_parser("resume")
-    args = p.parse_args(argv)
-    if args.cmd in (None, "serve"):
-        build_server(make_runtime()).run("stdio")
-    else:
-        raise SystemExit(asyncio.run(_cli(args)))
-
-
-if __name__ == "__main__":
-    main()
+def serve() -> None:
+    build_server(make_runtime()).run("stdio")

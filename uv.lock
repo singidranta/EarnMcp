@@ -11,7 +11,7 @@ resolution-markers = [
 [manifest]
 members = [
     "earncore",
-    "earnmcp-workspace",
+    "earnmcp",
     "earnmod-creative",
     "earnmod-markets",
     "earnmod-services",
@@ -641,11 +641,15 @@ requires-dist = [
 ]
 
 [[package]]
-name = "earnmcp-workspace"
-version = "0.1.0"
-source = { virtual = "." }
+name = "earnmcp"
+version = "0.2.0"
+source = { editable = "." }
 dependencies = [
     { name = "earncore" },
+    { name = "earnmod-creative" },
+    { name = "earnmod-markets" },
+    { name = "earnmod-services" },
+    { name = "earnmod-telegram-nft" },
 ]
 
 [package.dev-dependencies]
@@ -655,7 +659,13 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "earncore", editable = "core" }]
+requires-dist = [
+    { name = "earncore", editable = "core" },
+    { name = "earnmod-creative", editable = "modules/creative" },
+    { name = "earnmod-markets", editable = "modules/markets" },
+    { name = "earnmod-services", editable = "modules/services" },
+    { name = "earnmod-telegram-nft", editable = "modules/telegram_nft" },
+]
 
 [package.metadata.requires-dev]
 dev = [

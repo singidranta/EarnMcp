@@ -6,30 +6,45 @@
 ## 0. Установка
 
 ```bash
-# uv (если нет): https://docs.astral.sh/uv/getting-started/installation/
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
-git clone https://github.com/singidranta/EarnMcp.git
-cd EarnMcp
-uv sync --all-packages
-cp config.example.toml config.toml
-cp .env.example .env
-uv run --all-packages pytest -q          # всё должно быть зелёным
-uv run --all-packages earnmcp status     # какие модули загрузились и что им не хватает
+curl -LsSf https://raw.githubusercontent.com/singidranta/EarnMcp/main/install.sh | sh
+# или: uv tool install git+https://github.com/singidranta/EarnMcp && earnmcp init
 ```
 
-`config.toml` — настройки (лимиты, режимы, модули). `.env` — секреты. Оба файла в `.gitignore`.
+Мастер `earnmcp init` создаёт `~/.earnmcp/` (права 700):
+
+| Файл | Что там |
+|---|---|
+| `config.toml` | модули, режимы, лимиты, банк, `dry_run` |
+| `.env` | ключи и токены (права 600) |
+| `data/` | база (учёт, подтверждения, журнал), сессия Telegram, файлы модулей |
+
+Мастер можно запускать сколько угодно раз — существующие ключи сохраняются (Enter = оставить).
+Другая папка: `earnmcp init --dir /путь` или переменная `EARNMCP_HOME`.
+Без вопросов (сервер/CI): `earnmcp init --yes`.
+
+Проверка в любой момент: **`earnmcp doctor`**.
 
 ## 1. Подключение к Claude Code
 
-В репозитории уже есть `.mcp.json`. Запусти `claude` в папке проекта и разреши сервер `earnmcp`
-(или проверь командой `/mcp`). Подключить к другому проекту/глобально:
+`earnmcp init` делает это сам (`claude mcp add -s user ...`) — сервер доступен во всех проектах. Вручную:
 
 ```bash
-claude mcp add earnmcp -- uv run --all-packages --directory /путь/к/EarnMcp earnmcp
+claude mcp add -s user -e EARNMCP_HOME=$HOME/.earnmcp earnmcp -- earnmcp serve
 ```
 
-Сервер — обычный stdio MCP; его можно подключить и к другим MCP-клиентам, указав ту же команду.
+Без установки (каждый запуск через uvx):
+
+```bash
+claude mcp add -s user earnmcp -- uvx --from git+https://github.com/singidranta/EarnMcp earnmcp serve
+```
+
+Другие MCP-клиенты (Claude Desktop, Cursor и т.п.) — stdio-сервер с командой `earnmcp serve`:
+
+```json
+{ "mcpServers": { "earnmcp": { "command": "earnmcp", "args": ["serve"] } } }
+```
+
+(если клиент не видит `earnmcp` в PATH — укажи полный путь из `which earnmcp`).
 
 ## 2. Бот подтверждений (рекомендуется)
 
@@ -40,7 +55,7 @@ claude mcp add earnmcp -- uv run --all-packages --directory /путь/к/EarnMcp
    EARN_BOT_TOKEN=123456:ABC...
    EARN_BOT_CHAT_ID=123456789
    ```
-4. В `config.toml`: `[notify.telegram_bot] enabled = true`.
+4. Проще всего — ввести оба значения в `earnmcp init`: бот включится сам. Вручную: `.env` + `[notify.telegram_bot] enabled = true` в `config.toml`.
 
 Бот присылает запросы на подтверждение с кнопками ✅/❌ и принимает команды
 `/pending /status /pnl /stop /resume /mode <модуль> <manual|limits|auto|reset>`.
@@ -70,8 +85,8 @@ claude mcp add earnmcp -- uv run --all-packages --directory /путь/к/EarnMcp
    TELEGRAM_NFT_API_ID=1234567
    TELEGRAM_NFT_API_HASH=0123456789abcdef0123456789abcdef
    ```
-2. Перезапусти Claude Code и попроси Claude войти: он вызовет `telegram_nft_login_start(phone)`,
-   ты сообщишь код из Telegram (и пароль 2FA, если есть). Сессия хранится в `data/telegram_nft/` с правами 600.
+2. Войди: `earnmcp login telegram` (номер → код из приложения Telegram → пароль 2FA, если есть).
+   Или попроси Claude — он вызовет `telegram_nft_login_start`. Сессия хранится в `~/.earnmcp/data/telegram_nft/` с правами 600.
 3. Для покупок на аккаунте нужны Stars или TON.
 4. Опционально: `TELEGRAM_NFT_TON_MNEMONIC` (TON-кошелёк для Getgems, 24 слова),
    `TELEGRAM_NFT_GETGEMS_API_KEY` (платный ключ getgems.io/public-api), `TELEGRAM_NFT_TONCENTER_API_KEY`.
@@ -133,10 +148,11 @@ Claude ведёт журнал (`earn_journal`) между сессиями — 
 
 | Симптом | Что делать |
 |---|---|
-| Модуль в `failed_modules` в `earnmcp status` | Текст ошибки там же; чаще всего не установлены зависимости — `uv sync --all-packages` |
-| `not logged in to Telegram` | Попроси Claude войти (`telegram_nft_login_start`) |
+| `earnmcp doctor` показывает ✗ у модуля | Текст ошибки там же; переустанови: `uv tool install --force git+https://github.com/singidranta/EarnMcp` |
+| Claude не видит инструменты earn_* | `claude mcp list`; если сервера нет — `earnmcp init` и ответь «да» на подключение |
+| `not logged in to Telegram` | `earnmcp login telegram` |
 | Всё `simulated`, денег не тратится | Так и задумано, пока `[money] dry_run = true` |
 | Всё `pending` | Режим `manual`: подтверди в боте или `earnmcp approve <id>` |
-| `denied: kill-switch is on` | `/resume` в боте или `earnmcp resume`, удали `data/STOP` |
+| `denied: kill-switch is on` | `/resume` в боте или `earnmcp resume`, удали `~/.earnmcp/data/STOP` |
 | `flood_wait` от Telegram | Подожди указанное время, снизь частоту действий |
 | Portals возвращает ошибку Cloudflare | Портал блокирует автоматические запросы; остальные маркеты работают |
