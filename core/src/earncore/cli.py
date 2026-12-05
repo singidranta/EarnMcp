@@ -243,6 +243,67 @@ async def doctor(rt) -> int:
 # ---------------------------------------------------------------- init wizard
 
 
+def mask_value(key: str, value: str) -> str:
+    if not value:
+        return "—"
+    if "MNEMONIC" in key:
+        return f"set ({len(value.split())} words)"
+    if not any(w in key for w in SECRET_WORDS):
+        return value  # ids are not secret
+    return f"••••{value[-4:]}" if len(value) > 8 else "set"
+
+
+def saved_summary(enabled: list[str], values: dict[str, str], tg_session: bool, registered: bool) -> str:
+    lines = ["Saved settings:", "  modules: " + (", ".join(enabled) or "none")]
+    for g in parse_env_template(template_text("env.example")):
+        if g["module"] != "core" and g["module"] not in enabled:
+            continue
+        have = [f"{k}={mask_value(k, values[k])}" for k, _ in g["keys"] if values.get(k)]
+        lines.append(f"  [{g['module']}] " + (", ".join(have) if have else "no keys"))
+    bot = values.get("EARN_BOT_TOKEN") and values.get("EARN_BOT_CHAT_ID")
+    lines.append(f"  approvals bot: {'on' if bot else 'off'}")
+    if "telegram_nft" in enabled:
+        lines.append(f"  telegram: {'logged in (session saved)' if tg_session else 'not logged in'}")
+    lines.append(f"  Claude Code: {'connected' if registered else 'not connected'}")
+    return "\n".join(lines)
+
+
+def ask_modules(current: list[str]) -> list[str]:
+    print("Which modules should Claude use?")
+    return [name for name, desc in MODULES.items() if yes(f"  {name} — {desc}", name in current)]
+
+
+def ask_keys(values: dict[str, str], enabled: list[str], env_path: Path) -> None:
+    print("\nKeys (Enter = keep current / skip, - = delete). They are stored only in", env_path)
+    for g in parse_env_template(template_text("env.example")):
+        if g["module"] != "core" and g["module"] not in enabled:
+            continue
+        print(f"\n[{g['module']}] {g['title']}")
+        for key, hint in g["keys"]:
+            have = f" [{mask_value(key, values[key])}, Enter keeps it]" if values.get(key) else ""
+            prompt = f"  {key} — {hint}{have}: "
+            secret = any(w in key for w in SECRET_WORDS)
+            try:
+                v = (getpass.getpass(prompt) if secret else input(prompt)).strip()
+            except EOFError:
+                v = ""
+            if v == "-":  # a single dash clears the key
+                values.pop(key, None)
+            elif v:
+                values[key] = v
+
+
+def claude_registered(home: Path) -> bool:
+    claude = shutil.which("claude")
+    if not claude:
+        return False
+    try:
+        r = subprocess.run([claude, "mcp", "get", "earnmcp"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0 and f"EARNMCP_HOME={home}" in r.stdout
+
+
 def init(args: argparse.Namespace) -> int:
     home = Path(args.dir).expanduser().resolve() if args.dir else \
         Path(os.environ.get("EARNMCP_HOME", DEFAULT_HOME)).expanduser()
@@ -252,36 +313,26 @@ def init(args: argparse.Namespace) -> int:
     cfg_path, env_path = home / "config.toml", home / ".env"
     print(f"EarnMcp setup → {home}\n")
 
+    first_run = not cfg_path.exists()
     cfg = cfg_path.read_text() if cfg_path.exists() else template_text("config.example.toml")
     m = re.search(r"(?m)^enabled\s*=\s*\[([^\]]*)\]", cfg)
     current = re.findall(r'"(\w+)"', m.group(1)) if m else list(MODULES)
-    enabled = []
-    if interactive:
-        print("Which modules should Claude use?")
-        for name, desc in MODULES.items():
-            if yes(f"  {name} — {desc}", name in current):
-                enabled.append(name)
-    else:
-        enabled = [n for n in MODULES if n in current] or list(MODULES)
-    cfg = set_enabled(cfg, enabled)
-
     values = read_env(env_path)
-    if interactive:
-        print("\nKeys (Enter = skip / keep current). They are stored only in", env_path)
-        for g in parse_env_template(template_text("env.example")):
-            if g["module"] != "core" and g["module"] not in enabled:
-                continue
-            print(f"\n[{g['module']}] {g['title']}")
-            for key, hint in g["keys"]:
-                have = " (set, Enter keeps it)" if values.get(key) else ""
-                prompt = f"  {key} — {hint}{have}: "
-                secret = any(w in key for w in SECRET_WORDS)
-                try:
-                    v = (getpass.getpass(prompt) if secret else input(prompt)).strip()
-                except EOFError:
-                    v = ""
-                if v:
-                    values[key] = v
+    tg_session = (home / "data" / "telegram_nft" / "telegram.session").exists()
+    registered = claude_registered(home)
+
+    keep = False
+    if not first_run:
+        print(saved_summary(current, values, tg_session, registered))
+        keep = not interactive or yes("\nContinue with these settings?")
+
+    if keep:
+        enabled = [n for n in MODULES if n in current] or list(MODULES)
+    else:
+        enabled = ask_modules(current) if interactive else ([n for n in MODULES if n in current] or list(MODULES))
+        if interactive:
+            ask_keys(values, enabled, env_path)
+    cfg = set_enabled(cfg, enabled)
     write_env(env_path, values)
     cfg = set_bot_enabled(cfg, bool(values.get("EARN_BOT_TOKEN") and values.get("EARN_BOT_CHAT_ID")))
     cfg_path.write_text(cfg)
@@ -293,11 +344,11 @@ def init(args: argparse.Namespace) -> int:
         if v:
             os.environ.setdefault(k, v)
 
-    if interactive and "telegram_nft" in enabled and values.get("TELEGRAM_NFT_API_ID") \
+    if interactive and not tg_session and "telegram_nft" in enabled and values.get("TELEGRAM_NFT_API_ID") \
             and values.get("TELEGRAM_NFT_API_HASH") and yes("\nLog in to Telegram now?"):
         asyncio.run(_with_runtime(telegram_login))
 
-    if not args.no_claude and (not interactive or yes("\nConnect to Claude Code now?")):
+    if not args.no_claude and not registered and (not interactive or yes("\nConnect to Claude Code now?")):
         print(register_claude(home))
 
     print()
