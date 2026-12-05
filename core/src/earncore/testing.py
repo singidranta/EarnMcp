@@ -63,3 +63,8 @@ def ctx_tool(ctx: ModuleContext, short_name: str) -> Callable[..., Any]:
 def sent_messages(rt: Runtime) -> list[tuple[str, str | None]]:
     ch = rt.notifier.channels[0]
     return getattr(ch, "messages", [])
+
+
+async def run_job(rt: Runtime, name: str) -> None:
+    """Run a registered background job once, e.g. run_job(rt, "mymod.collect")."""
+    await rt.scheduler.jobs[name].fn()

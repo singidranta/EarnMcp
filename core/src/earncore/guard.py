@@ -31,6 +31,8 @@ from earncore.storage import Storage
 log = logging.getLogger("earnmcp.guard")
 
 Handler = Callable[[dict[str, Any]], Awaitable[ActionResult]]
+# called when a pending approval ends without running: (params, "rejected" | "expired" | "denied")
+ResolvedHook = Callable[[dict[str, Any], str], Awaitable[None]]
 STOP_NS, STOP_KEY = "core", "stopped"
 
 
@@ -42,6 +44,8 @@ class MoneyAction:
     kind: ActionKind = ActionKind.PURCHASE
     description: str = ""
     simulate: Handler | None = None
+    require_approval: bool = False  # ask the user in every mode (commitments, irreversible steps)
+    on_resolved: ResolvedHook | None = None
 
     @property
     def key(self) -> str:
@@ -153,6 +157,7 @@ class Guard:
             ts = datetime.fromisoformat(row["ts"].replace("Z", "+00:00"))
             if datetime.now(timezone.utc) - ts > self.approval_ttl:
                 self._set_approval(approval_id, "expired")
+                await self._resolved(row, "expired")
                 return Decision("denied", "approval expired")
             ma = self.actions.get(f"{row['module']}.{row['action']}")
             if ma is None:
@@ -162,6 +167,7 @@ class Guard:
             denied = self._hard_checks(ma, cost, row["counterparty"])  # limits waived, hard rules not
             if denied:
                 self._set_approval(approval_id, "denied", {"reason": denied})
+                await self._resolved(row, "denied")
                 return Decision("denied", denied, approval_id)
             self._set_approval(approval_id, "approved")
             dec = await self._execute(ma, json.loads(row["params"]), cost)
@@ -169,13 +175,41 @@ class Guard:
             self._set_approval(approval_id, dec.status, dec.as_dict())
             return dec
 
-    def reject(self, approval_id: str) -> Decision:
+    async def reject(self, approval_id: str) -> Decision:
         row = self._approval(approval_id)
         if row is None or row["status"] != "pending":
             return Decision("denied", "no pending approval with that id")
         self._set_approval(approval_id, "rejected")
         self._log(row["module"], row["action"], "rejected", "by user")
+        await self._resolved(row, "rejected")
         return Decision("rejected", "", approval_id)
+
+    async def expire_stale(self) -> int:
+        """Mark approvals older than the TTL as expired and tell their modules."""
+        n = 0
+        now = datetime.now(timezone.utc)
+        for row in self.storage.query("SELECT * FROM approvals WHERE status='pending'"):
+            ts = datetime.fromisoformat(row["ts"].replace("Z", "+00:00"))
+            if now - ts > self.approval_ttl:
+                self._set_approval(row["id"], "expired")
+                await self._resolved(row, "expired")
+                n += 1
+        return n
+
+    def approval_status(self, approval_id: str, module: str | None = None) -> str | None:
+        row = self._approval(approval_id)
+        if row is None or (module and row["module"] != module):
+            return None
+        return row["status"]
+
+    async def _resolved(self, row: dict[str, Any], status: str) -> None:
+        ma = self.actions.get(f"{row['module']}.{row['action']}")
+        if ma is None or ma.on_resolved is None:
+            return
+        try:
+            await ma.on_resolved(json.loads(row["params"]), status)
+        except Exception:  # noqa: BLE001
+            log.exception("on_resolved hook of %s failed", ma.key)
 
     def pending(self) -> list[dict[str, Any]]:
         rows = self.storage.query(
@@ -208,6 +242,8 @@ class Guard:
         mode = self.mode(ma.module)
         if mode == Mode.MANUAL:
             return True, "mode=manual"
+        if ma.require_approval:
+            return True, "this action always needs approval"
         if mode == Mode.AUTO or cost is None or cost.amount == 0:
             return False, ""
         dry = self.config.module_dry_run(ma.module)

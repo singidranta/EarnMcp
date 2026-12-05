@@ -131,3 +131,31 @@ async def test_tool_goes_through_guard(tmp_path):
 async def test_unknown_action_denied(tmp_path):
     rt, _ = make_runtime_for_test(Shop(), tmp_path, mode="auto")
     assert (await rt.guard.request("shop", "nope", {}, ton(1))).status == "denied"
+
+
+async def test_require_approval_and_on_resolved(tmp_path):
+    seen = []
+
+    class Commit(Module):
+        name = "commit"
+
+        def setup(self, ctx):
+            async def resolved(params, status):
+                seen.append((params["t"], status))
+
+            @ctx.money_action("submit", kind=ActionKind.OTHER, require_approval=True,
+                              on_resolved=resolved)
+            async def submit(params):
+                return ActionResult()
+
+    rt, ctx = make_runtime_for_test(Commit(), tmp_path, mode="auto", dry_run=False)
+    d = await rt.guard.request("commit", "submit", {"t": 1})
+    assert d.status == "pending"
+    assert ctx.approval_status(d.approval_id) == "pending"
+    await rt.guard.reject(d.approval_id)
+    assert seen == [(1, "rejected")] and ctx.approval_status(d.approval_id) == "rejected"
+
+    d2 = await rt.guard.request("commit", "submit", {"t": 2})
+    rt.storage.execute("UPDATE approvals SET ts='2000-01-01T00:00:00.000Z' WHERE id=?", (d2.approval_id,))
+    assert await rt.guard.expire_stale() == 1
+    assert seen[-1] == (2, "expired")

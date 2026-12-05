@@ -92,12 +92,17 @@ class Runtime:
             except Exception as e:  # noqa: BLE001
                 self.errors[name] = mask(f"start: {type(e).__name__}: {e}")
                 log.error("module %s failed start:\n%s", name, mask(traceback.format_exc()))
+        if "core.expire_approvals" not in self.scheduler.jobs:
+            self.scheduler.add("core.expire_approvals", self._expire, 60)
         self.scheduler.start()
         bot = self.notifier.bot()
         if bot is not None:
             from earncore.botcommands import BotCommands
             cmds = BotCommands(self)
             self.scheduler.spawn("telegram_bot_poll", bot.poll(cmds.on_decision, cmds.on_command))
+
+    async def _expire(self) -> None:
+        await self.guard.expire_stale()
 
     async def stop(self) -> None:
         await self.scheduler.stop()

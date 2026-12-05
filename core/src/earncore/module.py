@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
-from earncore.guard import Handler, MoneyAction
+from earncore.guard import Handler, MoneyAction, ResolvedHook
 from earncore.models import ActionKind, Mode, Money, Opportunity
 from earncore.secrets import get_secret
 from earncore.wallets import Wallet
@@ -101,10 +101,16 @@ class ModuleContext:
         return deco
 
     def money_action(self, name: str, kind: ActionKind = ActionKind.PURCHASE,
-                     description: str = "", simulate: Handler | None = None):
-        """Declare a handler that moves money. It only ever runs via `run_money_action`."""
+                     description: str = "", simulate: Handler | None = None,
+                     require_approval: bool = False, on_resolved: ResolvedHook | None = None):
+        """Declare a handler that moves money. It only ever runs via `run_money_action`.
+
+        require_approval: ask the user in every mode (use for commitments with no cost).
+        on_resolved: `async (params, status)` called when a pending request is rejected,
+        expires or is denied at approval time, so the module can roll its own state back."""
         def deco(fn: Handler) -> Handler:
-            self._rt.guard.register(MoneyAction(self.name, name, fn, kind, description, simulate))
+            self._rt.guard.register(MoneyAction(self.name, name, fn, kind, description, simulate,
+                                                require_approval, on_resolved))
             return fn
         return deco
 
@@ -126,6 +132,10 @@ class ModuleContext:
         status = executed | simulated | pending (approval_id) | denied | failed."""
         dec = await self._rt.guard.request(self.name, action, params, cost, counterparty, summary)
         return dec.as_dict()
+
+    def approval_status(self, approval_id: str) -> str | None:
+        """pending | approved | executed | simulated | failed | rejected | expired | denied (own module only)."""
+        return self._rt.guard.approval_status(approval_id, self.name)
 
     async def notify(self, text: str) -> None:
         await self._rt.notifier.send(f"[{self.name}] {text}")

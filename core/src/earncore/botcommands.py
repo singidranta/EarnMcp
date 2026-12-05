@@ -25,7 +25,7 @@ class BotCommands:
         if approve:
             d = await self.rt.guard.approve(approval_id)
         else:
-            d = self.rt.guard.reject(approval_id)
+            d = await self.rt.guard.reject(approval_id)
         return f"{approval_id}: {d.status}" + (f" ({d.reason})" if d.reason else "")
 
     async def on_command(self, text: str) -> str:

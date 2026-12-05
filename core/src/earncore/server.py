@@ -160,7 +160,7 @@ def register_core_tools(server: MCPServer, rt: Runtime) -> None:
     @server.tool()
     async def earn_reject(approval_id: str) -> dict[str, Any]:
         """Withdraw a pending money action (e.g. the opportunity is gone)."""
-        return g.reject(approval_id).as_dict()
+        return (await g.reject(approval_id)).as_dict()
 
 
 def make_runtime(config: Config | None = None) -> Runtime:
@@ -189,7 +189,7 @@ async def _cli(args: argparse.Namespace) -> int:
         finally:
             await rt.stop()
     elif args.cmd == "reject":
-        _print(g.reject(args.id).as_dict())
+        _print((await g.reject(args.id)).as_dict())
     elif args.cmd == "stop":
         g.stop("cli")
         print("kill-switch ON")

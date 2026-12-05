@@ -19,7 +19,10 @@ Develop on your own branch / git worktree (`git worktree add ../EarnMcp-<name> -
 
 `ModuleContext` gives you:
 - `@ctx.tool(name=None)` → MCP tool `<module>_<name>`. Docstring = description Claude sees: write it well (args, units, currency).
-- `@ctx.money_action(name, kind=ActionKind.PURCHASE|SALE|TRANSFER|FEE|OTHER, simulate=...)` → handler `async (params: dict) -> ActionResult`.
+- `@ctx.money_action(name, kind=ActionKind.PURCHASE|SALE|TRANSFER|FEE|OTHER, simulate=..., require_approval=False, on_resolved=None)` → handler `async (params: dict) -> ActionResult`.
+  `require_approval=True` asks the user in every mode — use it for commitments without a cost (bids, accepting work, irreversible steps).
+  `on_resolved=async (params, status)` is called when a pending request is rejected / expires / is denied, to roll module state back.
+  `ctx.approval_status(id)` reads the state of your own approvals.
 - `await ctx.run_money_action(name, params, cost=Money(...), counterparty=None, summary="...")` → dict with `status` = `executed | simulated | pending (+approval_id) | denied | failed`. Return it from your tool as is.
 - `@ctx.background(interval=seconds)` → periodic job (collectors, scanners). Failures back off automatically.
 - `ctx.store` → `migrate("CREATE TABLE IF NOT EXISTS {t:prices} (...)")`, `execute`, `query`, `get/set` key-value.
@@ -39,6 +42,8 @@ or `earnmcp approve <id>`). In dry_run the real handler never runs; the cost is 
 ## 4. Checklist before merging
 - [ ] all side effects with money are money actions; tools only read or call `run_money_action`
 - [ ] `simulate=` handlers for dry run where possible
+- [ ] commitments with no cost use `require_approval=True`
+- [ ] background jobs tested with `earncore.testing.run_job(rt, "<module>.<job>")`
 - [ ] `health()` tells whether the module can work (logged in? key valid?)
 - [ ] `opportunities()` returns real, deduplicated items with honest expected profit after fees
 - [ ] rate limits / retries for external APIs; unofficial APIs behind an adapter class

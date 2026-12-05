@@ -14,6 +14,24 @@ async def _ready(ctx, task_id=GH, **kw):
     return await ctx_tool(ctx, "save_proposal")(task_id, TEXT, **kw)
 
 
+async def _submit(rt, ctx, task_id):
+    """submit_proposal always needs approval: approve it as the user would."""
+    res = await ctx_tool(ctx, "submit_proposal")(task_id)
+    if res.get("status") == "pending":
+        return (await rt.guard.approve(res["approval_id"])).as_dict()
+    return res
+
+
+async def test_submit_always_needs_approval_and_rejection_rolls_back(make, web):
+    rt, ctx = make(mode="auto")
+    await _ready(ctx)
+    res = await ctx_tool(ctx, "submit_proposal")(GH)
+    assert res["status"] == "pending"
+    await rt.guard.reject(res["approval_id"])
+    assert (await ctx_tool(ctx, "task")(GH))["state"] == "drafted"
+    assert not web.posts()
+
+
 async def test_manual_mode_github_submit_needs_approval_then_posts(make, web, monkeypatch):
     monkeypatch.setenv("SERVICES_GITHUB_TOKEN", "ghp_TESTTOKEN_do_not_leak_123456")
     rt, ctx = make(mode="manual")
@@ -53,12 +71,12 @@ async def test_without_token_returns_ready_to_paste_text(make, web):
     rt, ctx = make(mode="auto")
     d = await _ready(ctx)
     assert d["will_submit_via"].startswith("manual")
-    res = await ctx_tool(ctx, "submit_proposal")(GH)
+    res = await _submit(rt, ctx, GH)
     assert res["status"] == "executed" and res["data"]["needs_manual_submit"]
     assert res["data"]["url"].endswith("/issues/1") and "Disclosure:" in res["data"]["text"]
     assert not web.posts()
     assert (await ctx_tool(ctx, "task")(GH))["state"] == "needs_manual_submit"
-    assert "error" in await ctx_tool(ctx, "submit_proposal")(GH)
+    assert "error" in await _submit(rt, ctx, GH)
     assert (await ctx_tool(ctx, "move_task")(GH, "submitted", "pasted"))["state"] == "submitted"
 
 
@@ -66,7 +84,7 @@ async def test_dry_run_simulates_and_sends_nothing(make, web, monkeypatch):
     monkeypatch.setenv("SERVICES_GITHUB_TOKEN", "ghp_TESTTOKEN_do_not_leak_123456")
     rt, ctx = make(mode="auto", dry_run=True)
     await _ready(ctx)
-    res = await ctx_tool(ctx, "submit_proposal")(GH)
+    res = await _submit(rt, ctx, GH)
     assert res["status"] == "simulated" and res["data"]["would_submit_via"] == "api"
     assert not web.posts()
     t = await ctx_tool(ctx, "task")(GH)
@@ -76,9 +94,9 @@ async def test_dry_run_simulates_and_sends_nothing(make, web, monkeypatch):
 async def test_rate_limit_blocks_spam(make, web):
     rt, ctx = make(mode="auto", max_submissions_per_day=1)
     await _ready(ctx)
-    assert (await ctx_tool(ctx, "submit_proposal")(GH))["status"] == "executed"
+    assert (await _submit(rt, ctx, GH))["status"] == "executed"
     await ctx_tool(ctx, "save_proposal")(FL, TEXT)
-    res = await ctx_tool(ctx, "submit_proposal")(FL)
+    res = await _submit(rt, ctx, FL)
     assert "daily submission limit" in res["error"]
     assert (await ctx_tool(ctx, "task")(FL))["state"] == "drafted"
 
@@ -86,9 +104,9 @@ async def test_rate_limit_blocks_spam(make, web):
 async def test_min_gap_between_submissions(make, web):
     rt, ctx = make(mode="auto", min_minutes_between_submissions=30)
     await _ready(ctx)
-    await ctx_tool(ctx, "submit_proposal")(GH)
+    await _submit(rt, ctx, GH)
     await ctx_tool(ctx, "save_proposal")(FL, TEXT)
-    assert "wait" in (await ctx_tool(ctx, "submit_proposal")(FL))["error"]
+    assert "wait" in (await _submit(rt, ctx, FL))["error"]
 
 
 async def test_freelancer_bid_via_api(make, web, monkeypatch, caplog):
@@ -99,13 +117,13 @@ async def test_freelancer_bid_via_api(make, web, monkeypatch, caplog):
     # without bid amount/period the API bid fails cleanly and the task goes back to drafted
     await ctx_tool(ctx, "save_proposal")(FL, TEXT)
     caplog.set_level(logging.DEBUG)
-    bad = await ctx_tool(ctx, "submit_proposal")(FL)
+    bad = await _submit(rt, ctx, FL)
     assert bad["status"] == "failed" and "bid_amount" in bad["error"]
     assert (await ctx_tool(ctx, "task")(FL))["state"] == "drafted"
 
     d = await ctx_tool(ctx, "save_proposal")(FL, TEXT, bid_amount="1600", period_days=10)
     assert d["will_submit_via"] == "api"
-    res = await ctx_tool(ctx, "submit_proposal")(FL)
+    res = await _submit(rt, ctx, FL)
     assert res["status"] == "executed" and res["data"]["ref"] == "99"
     (post,) = web.posts()
     b = json.loads(post.content)
@@ -154,7 +172,7 @@ async def test_record_payment_validation_and_dry_run(make):
     await ctx_tool(ctx, "save_proposal")(rt2_task, TEXT)
     # can't get to submitted in dry run via submit (simulated); use the manual path instead
     rt.config.dry_run = False
-    await ctx_tool(ctx, "submit_proposal")(GH)
+    await _submit(rt, ctx, GH)
     await ctx_tool(ctx, "move_task")(GH, "submitted")
     rt.config.dry_run = True
     assert "error" in await ctx_tool(ctx, "record_payment")(GH, "abc", "USD")

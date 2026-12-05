@@ -387,7 +387,13 @@ class ServicesModule(Module):
         async def submit_sim(params: dict[str, Any]) -> ActionResult:
             return await _submit(params, simulate=True)
 
+        async def submit_resolved(params: dict[str, Any], status: str) -> None:
+            row = repo.get(params["task_id"])
+            if row and row["state"] == APPROVAL_PENDING:
+                repo.set_state(row["id"], DRAFTED, f"approval {status}", kind="submit_failed")
+
         @ctx.money_action("submit_proposal", kind=ActionKind.OTHER, simulate=submit_sim,
+                          require_approval=True, on_resolved=submit_resolved,
                           description="send a proposal/bid (a commitment to do the work)")
         async def submit_action(params: dict[str, Any]) -> ActionResult:
             return await _submit(params, simulate=False)
@@ -484,6 +490,7 @@ class ServicesModule(Module):
             return await _accept(params, simulate=True)
 
         @ctx.money_action("accept_job", kind=ActionKind.OTHER, simulate=accept_sim,
+                          require_approval=True,
                           description="commit to delivering an awarded job")
         async def accept_action(params: dict[str, Any]) -> ActionResult:
             return await _accept(params, simulate=False)
