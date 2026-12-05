@@ -1,37 +1,99 @@
 # EarnMcp
 
-MCP server through which Claude makes money: a core platform with a money guard
-(modes manual / limits / auto, dry run, limits, bankroll, kill-switch, approvals) and
-pluggable modules for different directions (see `docs/DIRECTIONS.md`).
+**MCP-сервер, через который Claude зарабатывает деньги** — на перепродаже Telegram-подарков и TON NFT,
+на крипторынках, на продаже AI-3D-моделей и цифровых товаров и на платных задачах (баунти, фриланс).
+Скажи Claude **«зарабатывай»** — он сам проверит модули, найдёт возможности, перепроверит их,
+будет действовать в пределах твоих лимитов, вести журнал и отчитается о прибыли.
 
-## Quick start
-```
-uv sync --all-packages
-cp config.example.toml config.toml   # edit limits, modes, enabled modules
-cp .env.example .env                 # secrets
-uv run --all-packages pytest -q
-claude mcp add earnmcp -- uv run --all-packages --directory "$PWD" earnmcp
-```
-In Claude Code just say **«зарабатывай»** (or run `/mcp__earnmcp__earn [focus]`): Claude reads the
-playbook, checks modules, finds opportunities, acts within your limits, keeps a journal and reports P&L.
+> *English:* an MCP server that lets Claude make money — Telegram gifts / TON NFT reselling, crypto market
+> analysis and trading, AI-generated 3D assets, paid tasks. Every money move goes through a guard with
+> dry-run, approval modes, limits, bankroll and a kill-switch. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## What to set up (once)
-| module | needs | gives |
+⚠️ **Это не финансовый совет и не гарантия прибыли.** Торговля и перепродажа — это риск потерь.
+Начинай в режиме симуляции и с маленьким банком. Автоматизация аккаунтов может нарушать правила площадок —
+читай раздел «Риски» в README каждого модуля.
+
+---
+
+## Что умеет
+
+| Модуль | Что делает | Инструменты |
 |---|---|---|
-| services | nothing (optional `SERVICES_GITHUB_TOKEN`, `SERVICES_FREELANCER_TOKEN`) | paid tasks from GitHub bounties, Freelancer.com, FL.ru |
-| markets | nothing for analysis/paper trading; exchange keys **without withdrawal** for real orders | crypto data, arbitrage, backtests, alerts, orders |
-| telegram_nft | `TELEGRAM_NFT_API_ID/HASH` (my.telegram.org), then login via Claude; Stars/TON on the account; optional TON mnemonic + Getgems key | Telegram Gifts / Portals / Getgems: deals, buy, resell |
-| creative | `CREATIVE_MESHY_KEY` or `CREATIVE_TRIPO_KEY`, `CREATIVE_OPENAI_KEY`, `CREATIVE_GUMROAD_TOKEN`; optional Blender | AI 3D models, images, sticker packs, selling on Gumroad |
+| [`telegram_nft`](modules/telegram_nft/README.md) | Вход в твой Telegram (юзербот), чаты/каналы; Telegram Gifts (маркет Telegram, Portals), Getgems/TON; floor, история цен, спреды, поиск недооценённых лотов, покупка и перепродажа | 37 |
+| [`markets`](modules/markets/README.md) | Данные Binance/Bybit/OKX (ccxt) и TON DEX (TonAPI, STON.fi, DeDust); индикаторы, арбитраж, funding, бэктесты, алерты; бумажная и реальная спот-торговля | 25 |
+| [`creative`](modules/creative/README.md) | «Forma»: генерация 3D-моделей нейросетями (Meshy, Tripo), обработка в Blender/trimesh, картинки и стикерпаки, каталог, продажа на Gumroad | 24 |
+| [`services`](modules/services/README.md) | Платные задачи с GitHub-баунти (Algora), Freelancer.com, FL.ru; скоринг, отклики, учёт заказов и оплат | 14 |
+| ядро `earn_*` | статус, общие возможности, P&L, журнал, подтверждения, стоп-кран, сценарий «зарабатывай» | 11 |
 
-Then in `config.toml` set `[money] dry_run = false` when you want real money to move,
-and loosen a module from `manual` to `limits` once you trust it.
+## Безопасность денег
 
-## You stay in control
-- Starts in `dry_run = true`: nothing real happens until you switch it off in `config.toml`.
-- Approvals: Telegram bot buttons (`[notify.telegram_bot]`) or `uv run --all-packages earnmcp approve <id>`.
-- Kill-switch: bot `/stop`, `earnmcp stop`, or create `data/STOP`. Resume: bot `/resume` or `earnmcp resume`.
-- Claude can only make modes stricter at runtime; loosening is done by you in `config.toml`.
+Каждая операция с деньгами проходит через **guard**:
 
-## Layout
-`core/` platform · `modules/<name>/` one direction each · `modules/_template` starting point ·
-`docs/MODULE_GUIDE.md` how to write a module · `CLAUDE.md` rules for agents.
+```
+стоп-кран → переводы только на whitelist → общий банк (bankroll) → режим модуля
+   manual  — каждое действие ждёт твоего подтверждения
+   limits  — сам в пределах лимитов (на сделку / в день), выше — подтверждение
+   auto    — сам в пределах банка
+dry_run (по умолчанию ВКЛ) — настоящие операции не выполняются, всё симулируется
+```
+
+- Подтверждаешь **ты**: кнопками в Telegram-боте или командой `earnmcp approve <id>`. Claude не может подтверждать свои сделки, снять стоп-кран или ослабить режим — только ужесточить.
+- Обязательства без цены (отклик на заказ, взять работу) подтверждаются всегда, в любом режиме.
+- Ключи бирж — только без права вывода. Секреты лежат в `.env`, маскируются в логах и не возвращаются инструментами.
+- Всё пишется в журнал действий и учёт денег (`earn_pnl`, `earn_ledger`), реальное и симулированное отдельно.
+
+## Быстрый старт
+
+Нужны Python 3.12+, [uv](https://docs.astral.sh/uv/) и [Claude Code](https://claude.com/claude-code).
+
+```bash
+git clone https://github.com/singidranta/EarnMcp.git
+cd EarnMcp
+uv sync --all-packages
+cp config.example.toml config.toml     # лимиты, режимы, модули
+cp .env.example .env                   # ключи (можно пока пустые)
+uv run --all-packages pytest -q        # тесты
+claude                                 # в папке проекта; разреши сервер earnmcp
+```
+
+Сервер уже прописан в [`.mcp.json`](.mcp.json). В Claude Code напиши **«зарабатывай»**
+(или `/mcp__earnmcp__earn` с фокусом, например `/mcp__earnmcp__earn только services`).
+
+Подробная настройка каждого модуля, бота подтверждений и перехода на реальные деньги — **[docs/SETUP.md](docs/SETUP.md)**.
+
+## Управление (человеческая сторона)
+
+```bash
+uv run --all-packages earnmcp status        # модули, режимы, лимиты, балансы
+uv run --all-packages earnmcp pending       # что ждёт подтверждения
+uv run --all-packages earnmcp approve <id>  # подтвердить
+uv run --all-packages earnmcp reject <id>   # отклонить
+uv run --all-packages earnmcp pnl [--simulated]
+uv run --all-packages earnmcp stop | resume # стоп-кран (или файл data/STOP)
+```
+
+Telegram-бот подтверждений: кнопки ✅/❌ и команды `/pending /status /pnl /stop /resume /mode`.
+
+## Устройство
+
+```
+core/                 ядро: MCP-сервер, guard, учёт, подтверждения, хранилище, планировщик
+modules/<name>/       модули-плагины, по одному на направление
+modules/_template/    шаблон нового модуля
+scripts/new_module.py создать модуль из шаблона
+docs/                 SETUP (настройка), ARCHITECTURE (для разработчиков), MODULE_GUIDE, DIRECTIONS
+```
+
+Новый модуль: `uv run python scripts/new_module.py <name>` → [docs/MODULE_GUIDE.md](docs/MODULE_GUIDE.md).
+Правила для AI-агентов, развивающих проект: [CLAUDE.md](CLAUDE.md).
+
+## Статус
+
+Ядро и все модули покрыты тестами (фейковые клиенты, записанные ответы API, без сети). Чтение публичных данных
+(биржи, TON DEX, баунти, фриланс-биржи) проверено вживую. **Реальные платежи** (покупка подарков, подпись TON,
+ордера с ключами, загрузка на Gumroad, Blender-скрипт) вживую ещё не проверялись — первые сделки делай маленькими
+и в режиме `manual`. Ограничения каждого модуля описаны в его README.
+
+## Лицензия
+
+[MIT](LICENSE)

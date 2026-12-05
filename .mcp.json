@@ -3,13 +3,7 @@
     "earnmcp": {
       "type": "stdio",
       "command": "uv",
-      "args": [
-        "run",
-        "--all-packages",
-        "--directory",
-        "/mnt/dlinux/projects/EarnMcp",
-        "earnmcp"
-      ],
+      "args": ["run", "--all-packages", "earnmcp"],
       "env": {}
     }
   }
