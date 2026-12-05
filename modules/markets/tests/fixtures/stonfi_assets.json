@@ -1,0 +1,53 @@
+{
+ "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs": {
+  "contract_address": "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs",
+  "symbol": "USD₮",
+  "display_name": "Tether USD",
+  "priority": 100,
+  "image_url": "https://asset.ston.fi/img/EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs/1a87edfee9a28b05578853952e5effb8cc30af1e0fb90043aa2ce19dce490849",
+  "decimals": 6,
+  "kind": "Jetton",
+  "deprecated": false,
+  "community": false,
+  "blacklisted": false,
+  "default_symbol": true,
+  "taxable": false,
+  "popularity_index": 13.988730444,
+  "tags": [
+   "asset:essential",
+   "default_symbol",
+   "asset:liquidity:very_high",
+   "high_liquidity",
+   "asset:default_symbol",
+   "asset:popular"
+  ],
+  "third_party_usd_price": "0.999129",
+  "third_party_price_usd": "0.999129",
+  "dex_usd_price": "0.99909899999999996",
+  "dex_price_usd": "0.99909899999999996"
+ },
+ "0:0000000000000000000000000000000000000000000000000000000000000000": {
+  "contract_address": "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c",
+  "symbol": "GRAM",
+  "display_name": "Gram",
+  "priority": 95,
+  "image_url": "https://asset.ston.fi/img/EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c/7e9ffa3a3fc433184f7f2dd80b2bb9bfb4371f9d505f33cae81a41b5e0a50107",
+  "decimals": 9,
+  "kind": "Ton",
+  "deprecated": false,
+  "community": false,
+  "blacklisted": false,
+  "default_symbol": true,
+  "taxable": false,
+  "popularity_index": 2147483647,
+  "tags": [
+   "asset:default_symbol",
+   "default_symbol",
+   "asset:essential"
+  ],
+  "third_party_usd_price": "0.722171",
+  "third_party_price_usd": "0.722171",
+  "dex_usd_price": "0.72164300000000003",
+  "dex_price_usd": "0.72164300000000003"
+ }
+}

@@ -1,0 +1,10 @@
+[
+ {
+  "type": "native",
+  "name": "Toncoin",
+  "symbol": "TON",
+  "image": "ton.png",
+  "decimals": 9,
+  "riskScore": 0
+ }
+]
