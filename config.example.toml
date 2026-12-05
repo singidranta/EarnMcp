@@ -1,0 +1,44 @@
+# Copy to config.toml and edit. Secrets go to .env, never here.
+
+[core]
+data_dir = "data"
+
+[money]
+# manual: every money action needs your approval
+# limits: runs alone within limits below, asks above them
+# auto:   runs alone within bankroll; only kill-switch/bankroll stop it
+mode = "manual"
+# dry_run = true: real handlers are NEVER called, spending is simulated. Global switch wins.
+dry_run = true
+approval_ttl_minutes = 60
+# let Claude call earn_approve (each call is still shown to you by Claude Code's permission prompt)
+allow_tool_approval = false
+# addresses/accounts that "transfer" actions may send to
+whitelist = []
+
+[money.limits.per_action]
+TON = 5
+USDT = 20
+
+[money.limits.daily]
+TON = 20
+USDT = 100
+
+[money.limits.bankroll]   # max total net spend ever, per currency
+TON = 50
+USDT = 200
+
+[notify.telegram_bot]      # approvals with buttons + /stop /resume /pending /status /pnl /mode
+enabled = false
+token_env = "EARN_BOT_TOKEN"
+chat_id_env = "EARN_BOT_CHAT_ID"
+
+[modules]
+enabled = ["template"]    # or "*" for every installed module
+
+[modules.template]
+mode = "auto"              # per-module override (can be stricter or looser than [money])
+dry_run = false            # ignored while [money].dry_run = true
+collect_every_s = 600
+[modules.template.limits.per_action]
+TON = 4

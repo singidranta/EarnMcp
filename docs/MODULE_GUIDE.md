@@ -1,0 +1,47 @@
+# Writing an EarnMcp module
+
+## 1. Create it
+```
+uv run python scripts/new_module.py <name>
+uv sync --all-packages
+```
+Add `<name>` to `[modules].enabled` in `config.toml` and a `[modules.<name>]` section for its settings.
+Develop on your own branch / git worktree (`git worktree add ../EarnMcp-<name> -b mod/<name>`).
+
+## 2. The contract (`earncore.module.Module`)
+| member | purpose |
+|---|---|
+| `name`, `description` | module id (= tool prefix) and one line about what it earns on |
+| `setup(ctx)` | register tools, money actions, background jobs, wallets. **No network I/O.** |
+| `start(ctx)` / `stop(ctx)` | connect / disconnect clients (Telegram session, websockets...) |
+| `health(ctx)` | `{"ok": bool, ...}` shown in `earn_status` — login state, API reachable, etc. |
+| `opportunities(ctx)` | list of `Opportunity` (expected profit, cost, risk, the money action + params that takes it) |
+
+`ModuleContext` gives you:
+- `@ctx.tool(name=None)` → MCP tool `<module>_<name>`. Docstring = description Claude sees: write it well (args, units, currency).
+- `@ctx.money_action(name, kind=ActionKind.PURCHASE|SALE|TRANSFER|FEE|OTHER, simulate=...)` → handler `async (params: dict) -> ActionResult`.
+- `await ctx.run_money_action(name, params, cost=Money(...), counterparty=None, summary="...")` → dict with `status` = `executed | simulated | pending (+approval_id) | denied | failed`. Return it from your tool as is.
+- `@ctx.background(interval=seconds)` → periodic job (collectors, scanners). Failures back off automatically.
+- `ctx.store` → `migrate("CREATE TABLE IF NOT EXISTS {t:prices} (...)")`, `execute`, `query`, `get/set` key-value.
+- `ctx.secret("MYMOD_API_KEY")`, `ctx.config` (your `[modules.<name>]` table), `ctx.data_dir`, `ctx.log`, `await ctx.notify(text)`.
+- `ctx.add_wallet(w)` → object with `name` and `async balances() -> list[Money]`, shown in `earn_status`.
+- `ctx.dry_run`, `ctx.mode`, `ctx.pnl()`, `ctx.spent_today("TON")` — read-only.
+
+## 3. How the guard decides
+kill-switch → transfers only to `money.whitelist` → bankroll (global and module) → mode:
+`manual` always asks; `limits` runs within `per_action`/`daily` (global AND module) and asks above or
+when no limit exists for the currency; `auto` runs. Approval comes from the user (Telegram bot buttons
+or `earnmcp approve <id>`). In dry_run the real handler never runs; the cost is booked to the simulated ledger.
+
+`cost` = the most money this action can spend (price + fees). Sales usually have `cost=None` but in
+`manual` mode still need approval — selling below value loses money too.
+
+## 4. Checklist before merging
+- [ ] all side effects with money are money actions; tools only read or call `run_money_action`
+- [ ] `simulate=` handlers for dry run where possible
+- [ ] `health()` tells whether the module can work (logged in? key valid?)
+- [ ] `opportunities()` returns real, deduplicated items with honest expected profit after fees
+- [ ] rate limits / retries for external APIs; unofficial APIs behind an adapter class
+- [ ] tests in `modules/<name>/tests/` on recorded fixtures (no network in tests), use `earncore.testing`
+- [ ] `modules/<name>/README.md`: tools, config keys, secrets, risks
+- [ ] `uv run --all-packages pytest -q` green

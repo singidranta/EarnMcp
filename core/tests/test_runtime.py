@@ -1,0 +1,81 @@
+import ast
+from pathlib import Path
+
+from earncore import Module
+from earncore.testing import make_runtime_for_test
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Broken(Module):
+    name = "broken"
+
+    def setup(self, ctx):
+        @ctx.money_action("buy")
+        async def buy(params): ...
+
+        @ctx.background(interval=10)
+        async def job(): ...
+
+        raise RuntimeError("bad config")
+
+
+class BadToolName(Module):
+    name = "bad"
+
+    def setup(self, ctx):
+        from earncore.module import ToolSpec
+        ctx.tools.append(ToolSpec("other_tool", lambda: 1, ""))
+
+
+def test_failed_module_is_isolated(tmp_path):
+    rt, _ = make_runtime_for_test(None, tmp_path)
+    assert rt.add_module(Broken()) is None
+    assert "broken" in rt.errors and "broken" not in rt.modules
+    assert not rt.guard.actions and not rt.scheduler.jobs
+    assert rt.add_module(BadToolName()) is None and "bad" in rt.errors
+
+
+async def test_status_and_module_store(tmp_path):
+    from earnmod_template.module import TemplateModule
+
+    rt, ctx = make_runtime_for_test(TemplateModule(), tmp_path)
+    st = await rt.status()
+    assert st["modules"]["template"]["tools"] == ["template_list_items", "template_buy_item"]
+    assert st["modules"]["template"]["wallets"][0]["balances"] == ["100 TON"]
+    ctx.store.set("k", {"a": 1})
+    assert ctx.store.get("k") == {"a": 1}
+    assert ctx.store.table("prices") == "m_template_prices"
+
+
+def test_server_builds(tmp_path):
+    import asyncio
+
+    from earnmod_template.module import TemplateModule
+    from earncore.server import build_server
+
+    rt, _ = make_runtime_for_test(TemplateModule(), tmp_path)
+    names = {t.name for t in asyncio.run(build_server(rt).list_tools())}
+    assert {"earn_status", "earn_pnl", "template_buy_item"} <= names
+    assert "earn_approve" not in names  # off unless money.allow_tool_approval
+
+
+# --- contract linter: modules never write money records or core tables directly ----------
+FORBIDDEN_IMPORTS = {"earncore.ledger", "earncore.storage", "earncore.guard", "earncore.runtime"}
+FORBIDDEN_ATTRS = {"_rt"}  # the runtime handle: modules must use ctx methods only
+
+
+def test_modules_respect_contract():
+    problems = []
+    for py in (ROOT / "modules").rglob("*.py"):
+        if "tests" in py.parts:
+            continue
+        tree = ast.parse(py.read_text(), str(py))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module in FORBIDDEN_IMPORTS:
+                problems.append(f"{py}: imports {node.module}")
+            if isinstance(node, ast.Import):
+                problems += [f"{py}: imports {a.name}" for a in node.names if a.name in FORBIDDEN_IMPORTS]
+            if isinstance(node, ast.Attribute) and node.attr in FORBIDDEN_ATTRS:
+                problems.append(f"{py}:{node.lineno}: uses .{node.attr}")
+    assert not problems, "\n".join(problems)

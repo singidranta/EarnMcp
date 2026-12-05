@@ -1,0 +1,133 @@
+from decimal import Decimal
+
+import pytest
+
+from earncore import ActionResult, LedgerEntry, Module, Money
+from earncore.models import ActionKind, Mode
+from earncore.testing import ctx_tool, make_runtime_for_test, sent_messages
+
+
+class Shop(Module):
+    name = "shop"
+
+    def __init__(self):
+        self.real_calls = 0
+
+    def setup(self, ctx):
+        @ctx.money_action("buy")
+        async def buy(params):
+            self.real_calls += 1
+            return ActionResult(data={"ok": params["x"]})
+
+        @ctx.money_action("send", kind=ActionKind.TRANSFER)
+        async def send(params):
+            self.real_calls += 1
+            return ActionResult(ledger=[LedgerEntry(amount=Decimal("-1"), currency="TON")])
+
+        @ctx.money_action("boom")
+        async def boom(params):
+            raise RuntimeError("api down")
+
+        @ctx.tool()
+        async def buy_for(price: str, cur: str = "TON"):
+            return await ctx.run_money_action("buy", {"x": price}, Money(amount=price, currency=cur))
+
+
+def ton(x):
+    return Money(amount=Decimal(str(x)), currency="TON")
+
+
+async def test_manual_needs_approval_then_executes(tmp_path):
+    shop = Shop()
+    rt, ctx = make_runtime_for_test(shop, tmp_path, mode="manual", dry_run=False)
+    d = await rt.guard.request("shop", "buy", {"x": 1}, ton(2))
+    assert d.status == "pending" and shop.real_calls == 0
+    assert sent_messages(rt)[-1][1] == d.approval_id
+    d2 = await rt.guard.approve(d.approval_id)
+    assert d2.status == "executed" and shop.real_calls == 1
+    assert rt.ledger.pnl()["total"]["TON"]["spent"] == "2"
+    assert (await rt.guard.approve(d.approval_id)).status == "denied"  # no double execution
+
+
+async def test_dry_run_never_calls_real_handler(tmp_path):
+    shop = Shop()
+    rt, ctx = make_runtime_for_test(shop, tmp_path, mode="auto", dry_run=True)
+    d = await rt.guard.request("shop", "buy", {"x": 1}, ton(3))
+    assert d.status == "simulated" and shop.real_calls == 0
+    assert rt.ledger.pnl(simulated=True)["total"]["TON"]["spent"] == "3"
+    assert rt.ledger.pnl()["total"] == {}
+
+
+async def test_limits_mode(tmp_path):
+    shop = Shop()
+    rt, _ = make_runtime_for_test(shop, tmp_path, mode="limits", dry_run=False,
+                                  limits={"per_action": {"TON": 5}, "daily": {"TON": 8}})
+    assert (await rt.guard.request("shop", "buy", {"x": 1}, ton(4))).status == "executed"
+    assert (await rt.guard.request("shop", "buy", {"x": 1}, ton(6))).status == "pending"  # per-action
+    d = await rt.guard.request("shop", "buy", {"x": 1}, ton(5))  # 4+5 > daily 8
+    assert d.status == "pending" and "daily" in d.reason
+    # unknown currency without limits -> ask
+    assert (await rt.guard.request("shop", "buy", {"x": 1},
+                                   Money(amount=1, currency="USDT"))).status == "pending"
+
+
+async def test_bankroll_denies_even_in_auto(tmp_path):
+    rt, _ = make_runtime_for_test(Shop(), tmp_path, mode="auto", dry_run=False,
+                                  limits={"bankroll": {"TON": 5}})
+    assert (await rt.guard.request("shop", "buy", {"x": 1}, ton(4))).status == "executed"
+    assert (await rt.guard.request("shop", "buy", {"x": 1}, ton(2))).status == "denied"
+
+
+async def test_kill_switch_blocks_execution_and_approvals(tmp_path):
+    rt, _ = make_runtime_for_test(Shop(), tmp_path, mode="manual", dry_run=False)
+    d = await rt.guard.request("shop", "buy", {"x": 1}, ton(1))
+    rt.guard.stop()
+    assert (await rt.guard.request("shop", "buy", {"x": 1}, ton(1))).status == "denied"
+    assert (await rt.guard.approve(d.approval_id)).status == "denied"
+    rt.guard.resume()
+
+
+async def test_stop_file(tmp_path):
+    rt, _ = make_runtime_for_test(Shop(), tmp_path, mode="auto", dry_run=False)
+    (tmp_path / "data").mkdir(exist_ok=True)
+    (tmp_path / "data" / "STOP").touch()
+    assert (await rt.guard.request("shop", "buy", {"x": 1}, ton(1))).status == "denied"
+
+
+async def test_transfer_whitelist(tmp_path):
+    rt, _ = make_runtime_for_test(Shop(), tmp_path, mode="auto", dry_run=False, whitelist=["EQgood"])
+    assert (await rt.guard.request("shop", "send", {}, ton(1), counterparty="EQbad")).status == "denied"
+    assert (await rt.guard.request("shop", "send", {}, ton(1), counterparty="EQgood")).status == "executed"
+
+
+async def test_handler_failure_books_nothing(tmp_path):
+    rt, _ = make_runtime_for_test(Shop(), tmp_path, mode="auto", dry_run=False)
+    d = await rt.guard.request("shop", "boom", {}, ton(1))
+    assert d.status == "failed" and "api down" in d.as_dict()["error"]
+    assert rt.ledger.pnl()["total"] == {}
+
+
+async def test_modes_only_tighten_at_runtime(tmp_path):
+    rt, _ = make_runtime_for_test(Shop(), tmp_path, mode="limits")
+    rt.guard.tighten("shop", Mode.AUTO)
+    assert rt.guard.mode("shop") == Mode.LIMITS  # looser override is ignored
+    rt.guard.tighten("shop", Mode.MANUAL)
+    assert rt.guard.mode("shop") == Mode.MANUAL
+
+
+async def test_module_mode_override(tmp_path):
+    rt, _ = make_runtime_for_test(Shop(), tmp_path, mode="manual", dry_run=False,
+                                  modules={"shop": {"mode": "auto"}})
+    assert (await rt.guard.request("shop", "buy", {"x": 1}, ton(1))).status == "executed"
+
+
+async def test_tool_goes_through_guard(tmp_path):
+    shop = Shop()
+    rt, ctx = make_runtime_for_test(shop, tmp_path, mode="manual", dry_run=False)
+    res = await ctx_tool(ctx, "buy_for")(price="1")
+    assert res["status"] == "pending" and shop.real_calls == 0
+
+
+async def test_unknown_action_denied(tmp_path):
+    rt, _ = make_runtime_for_test(Shop(), tmp_path, mode="auto")
+    assert (await rt.guard.request("shop", "nope", {}, ton(1))).status == "denied"

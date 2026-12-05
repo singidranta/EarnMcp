@@ -1,0 +1,24 @@
+[project]
+name = "earnmcp-workspace"
+version = "0.1.0"
+description = "EarnMcp workspace root: core platform + money-making modules"
+requires-python = ">=3.12"
+dependencies = ["earncore"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["core", "modules/*"]
+
+[tool.uv.sources]
+earncore = { workspace = true }
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["core/tests", "modules"]
+addopts = "--import-mode=importlib"
