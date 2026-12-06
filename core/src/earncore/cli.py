@@ -32,7 +32,7 @@ MODULES = {
     "services": "paid tasks: GitHub bounties, Freelancer.com, FL.ru (works without keys)",
     "markets": "crypto market analysis and trading (data works without keys)",
     "telegram_nft": "your Telegram account + Telegram Gifts / Portals / Getgems reselling",
-    "creative": "AI 3D models (Meshy/Tripo), images, stickers, selling on Gumroad",
+    "creative": "3D models built in Blender, images, stickers, selling on Gumroad",
 }
 SECRET_WORDS = ("KEY", "TOKEN", "HASH", "SECRET", "MNEMONIC", "PASSWORD")
 

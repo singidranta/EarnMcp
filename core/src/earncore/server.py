@@ -107,9 +107,12 @@ Rules that always apply:
   item may be sold at break-even, never below. Pass cost_basis/proceeds/held_since on every sale.
 - Buy only what you can resell at a profit after ALL fees, with real liquidity; value collectibles
   by their attributes (e.g. gift model, backdrop, symbol, rarity, serial number), not just the floor.
-- Make digital products with quality: build 3D models yourself with Forma (creative module),
-  look at the previews, fix and rebuild until the quality report passes, then package, price
-  above cost and publish on every platform that fits. Bundles of themed models sell better.
+- Make digital products with quality: write a Blender (bpy) build script and call
+  creative_produce: it builds, cleans up, checks quality, renders previews and zips in ONE call.
+  Look at previews_sheet, fix the script and call again until quality.passes, then price above
+  cost and publish on every platform that fits. Bundles of themed models sell better.
+- Save tokens: prefer the one-call tools (creative_produce, earn_opportunities, scan_deals,
+  top_tasks) over chains of small calls; don't re-read what a result already told you.
 - Do the work you take on (services) to a standard you'd be proud of.
 6. earn_journal_add: write down what you did, why, and what to check next time.
 7. Finish with a short report: actions taken, money in/out (earn_pnl; mention when it is simulated),

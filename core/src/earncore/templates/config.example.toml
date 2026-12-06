@@ -92,11 +92,15 @@ take_profit_breakeven = true    # after breakeven_after_days lower it to exact b
 entry_atr_k = 1.0               # refuse buys whose target is further than k x daily ATR (force=true overrides)
 
 [modules.creative]
-# limits: Claude publishes and prices on its own; paid generation APIs only within the USD limits
+# limits: Claude publishes and prices on its own; paid image generation only within the USD limits
+# 3D models are built locally in Blender (creative_produce): free, no API key
 mode = "limits"
 currency = "USD"
-default_3d_provider = "meshy"
-cost_per_3d = { meshy = "0.60", tripo = "0.30" }
+# blender_path = "/usr/bin/blender"   # default: `blender` on PATH
+# quality gate of creative_produce
+# min_faces = 12
+# max_faces = 200000
+# require_watertight = false        # true for 3D-print products
 cost_per_image = "0.08"
 image_model = "gpt-image-1"
 watch_queries = ["low poly props", "stylized fantasy weapons", "isometric game assets"]
@@ -107,8 +111,9 @@ sync_sales_every_s = 0
 # creative_import_asset: size limits for files brought in (Blender scripts, other tools)
 # import_max_mb = 200          # per file (default: max_download_mb)
 import_max_total_mb = 2000
-# creative_blender_build runs a Python script inside Blender: off unless you trust the scripts
-allow_blender_build = false
+# creative_produce / blender_build run the Python build script Claude writes inside Blender
+# (that is how 3D models are made). false = only import files made elsewhere
+allow_blender_build = true
 
 [modules.services]
 mode = "manual"            # proposals/accepting jobs always ask anyway

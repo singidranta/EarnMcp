@@ -36,7 +36,7 @@ def test_config_edits_keep_valid_toml():
 def test_init_interactive(tmp_path, monkeypatch):
     answers = iter([])  # plain inputs (ids) left empty
     monkeypatch.setattr(builtins, "input", lambda prompt="": next(answers, ""))
-    monkeypatch.setattr(getpass, "getpass", lambda prompt="": "SECRET123" if "MESHY" in prompt else "")
+    monkeypatch.setattr(getpass, "getpass", lambda prompt="": "SECRET123" if "OPENAI" in prompt else "")
     monkeypatch.setattr(cli, "_tty", lambda: True)
     monkeypatch.setattr(cli, "yes", lambda q, d=True: {"services": True, "creative": True}.get(
         next((m for m in cli.MODULES if f" {m} " in q), ""), False))
@@ -48,7 +48,7 @@ def test_init_interactive(tmp_path, monkeypatch):
     assert cli.init(Namespace(dir=str(home), yes=False, no_claude=True)) == 0
     cfg = load_config(home / "config.toml")
     assert cfg.enabled == ["services", "creative"]
-    assert cli.read_env(home / ".env")["CREATIVE_MESHY_KEY"] == "SECRET123"
+    assert cli.read_env(home / ".env")["CREATIVE_OPENAI_KEY"] == "SECRET123"
 
     # second run: shows saved settings and keeps them without asking keys again
     asked = []
@@ -57,7 +57,7 @@ def test_init_interactive(tmp_path, monkeypatch):
     assert cli.init(Namespace(dir=str(home), yes=False, no_claude=True)) == 0
     assert any("Continue with these settings" in q for q in asked)
     assert not any(" services " in q for q in asked)  # modules not asked again
-    assert cli.read_env(home / ".env")["CREATIVE_MESHY_KEY"] == "SECRET123"
+    assert cli.read_env(home / ".env")["CREATIVE_OPENAI_KEY"] == "SECRET123"
     assert load_config(home / "config.toml").enabled == ["services", "creative"]
 
 
