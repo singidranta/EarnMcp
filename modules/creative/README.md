@@ -33,6 +33,9 @@ poller downloads results → `inspect_model` / `blender_process` / `convert_mode
 | `record_sale` | book a sale made elsewhere (gross income + fee separately) | **OTHER** `record_sale` |
 | `pnl` | per-asset cost vs net sales + module ledger | – |
 | `market_research` | Gumroad comps: paid listings count + price p25/p50/p75 for a query | – |
+| `register_listing` | record a listing made outside the module (e.g. Gumroad connector in Claude); draft -> live by re-registering | – (records state only) |
+| `record_research` | store research from listings found elsewhere (connector `search_products`): supply + p25/p50/p75, feeds opportunities | – |
+| `record_sales` | book sales seen elsewhere (connector `list_sales`) for registered listings, dedup by (marketplace, ref) | **OTHER** `record_sale` |
 
 Money actions: `generate_3d`, `generate_image` (FEE, cost = configured estimate),
 `publish`, `update_price` (SALE, cost = optional listing fee), `record_sale` (OTHER, cost None,
@@ -68,6 +71,14 @@ Targets Blender 4.x. Without Blender every tool still works or says clearly that
 | Sketchfab (`CREATIVE_SKETCHFAB_TOKEN`) | `POST /v3/models` (model file) as a free showcase that links buyers to paid listings; tag `createdwithai` added | no: the Sketchfab Store closed (paid sales moved to Fab, which has no publishing API) |
 | CGTrader, TurboSquid, Fab, itch.io, Etsy | `export_zip` + upload by hand (instructions in the tool result) | record sales with `record_sale` |
 | Telegram sticker packs | `make_sticker_pack` → @Stickers `/newpack` | – |
+
+Without `CREATIVE_GUMROAD_TOKEN` but with the official Gumroad connector in Claude:
+`export_zip` → connector `create_draft_product` + `add_file` + `add_cover` → user confirms →
+`publish_product` → `register_listing`; research via `search_products` → `record_research`;
+sales via `list_sales` → `record_sales`. `capabilities`, `publish`, `market_research` and
+`sync_sales` return this as a `hint` when the token is missing. `register_listing` is not a
+money action: the connector does the listing (with the user's confirmation); the module only
+records it, and income still goes through `record_sale`.
 
 AI disclosure: AI-generated assets always get the `ai_disclosure` sentence in the description and
 README, the `ai-generated` tag, and the platform's own AI tag where we know it (Sketchfab
