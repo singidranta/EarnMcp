@@ -55,7 +55,15 @@ enabled = ["telegram_nft", "markets", "creative", "services"]   # "template" = e
 [modules.telegram_nft]
 mode = "manual"
 watch_collections = ["Plush Pepe", "Durov's Cap"]
-collect_every_s = 900
+collect_every_s = 900           # a snapshot at most this often; survives restarts (no re-collect while fresh)
+collector_tick_s = 60           # how often the collector checks whether a snapshot is due (starts right away)
+watch_auto = true               # also watch collections whose floor fits the per-trade budget and are liquid
+watch_auto_max = 8              # at most this many auto-picked collections (merged with watch_collections)
+watch_auto_min_listings = 20    # "liquid" = at least this many gifts on resale
+watch_auto_refresh_s = 86400    # re-pick the auto list daily (cached in the module store)
+# watch_auto_budget = { TON = 5 }   # per-trade budget for auto-picking; the lowest of this, max_price and
+                                    # this module's limits.per_action wins (set it to your money.limits.per_action)
+# stars_per_ton = 200           # fallback rate to judge Stars floors against a TON budget (else learnt from listings)
 lookback_hours = 48
 min_discount_pct = 15
 max_price = { STARS = 3000, TON = 20 }

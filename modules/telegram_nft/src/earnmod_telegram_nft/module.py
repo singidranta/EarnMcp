@@ -12,6 +12,7 @@ Every money movement is a money action run through ctx.run_money_action.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from decimal import Decimal
 from typing import Any
@@ -23,6 +24,7 @@ from earncore.models import ActionKind
 
 from earnmod_telegram_nft.account import ClientFactory, TelegramAccount, telethon_factory
 from earnmod_telegram_nft.analytics import Fees, PriceStore, q, scan
+from earnmod_telegram_nft.collector import WatchList
 from earnmod_telegram_nft.gifts import GiftsService, parse_unique, unique_to_listing
 from earnmod_telegram_nft.markets.base import Listing, MarketAdapter
 from earnmod_telegram_nft.markets.getgems import GetgemsClient, GetgemsMarket, parse_item
@@ -109,7 +111,11 @@ class TelegramNftModule(Module):
         self.enabled = [m for m in enabled if m in all_markets]
         self.prices = prices = PriceStore(ctx.store)
         self.fees = Fees.from_config(cfg.get("fees"))
-        self.collect_state: dict[str, Any] = {"last_run": None, "errors": {}, "rows": 0}
+        self.watch = WatchList(ctx.store, prices, gifts, lambda: acc.logged_in)
+        last = self.watch.last()
+        self.collect_state: dict[str, Any] = {"last_run": last.get("ts"), "errors": last.get("errors") or {},
+                                              "rows": last.get("rows", 0)}
+        self._collect_lock = asyncio.Lock()
         scan_limit = int(cfg.get("scan_limit", 50))
 
         def _mk(name: str, need: str) -> MarketAdapter:
@@ -650,9 +656,14 @@ class TelegramNftModule(Module):
         @ctx.tool()
         @friendly_errors
         async def collect_now(collections: list[str] | None = None) -> Any:
-            """Take a price snapshot now for the given collections (default: watch_collections)
-            on every available market. Feeds price_history / scan_deals."""
-            return await self.collect(ctx, collections)
+            """Take a price snapshot now for the given collections (default: the watch-list =
+            watch_collections + auto-picked affordable, liquid collections if watch_auto = true)
+            on every available market. Feeds price_history / scan_deals. The result says what
+            is watched and why."""
+            res = await self.collect(ctx, collections)
+            if not collections:
+                res = {**res, "watching": await self.watch.resolve(ctx.config)}
+            return res
 
         @ctx.tool()
         @friendly_errors
@@ -671,12 +682,15 @@ class TelegramNftModule(Module):
             return {"simulated": ctx.dry_run, "positions": out}
 
         # ================= background collector ======================================
-        @ctx.background(interval=max(60, int(cfg.get("collect_every_s", 900))), run_at_start=False)
+        # Ticks often and from the start (non-blocking task), but only collects when the last
+        # full snapshot (persisted in the store) is older than collect_every_s and the markets
+        # are reachable: a short stdio session still collects, frequent restarts do not hammer.
+        every = max(60, int(cfg.get("collect_every_s", 900)))
+        tick = max(5, min(every, int(cfg.get("collector_tick_s", 60))))
+
+        @ctx.background(interval=tick, run_at_start=True)
         async def collector() -> None:
-            if not cfg.get("collector_enabled", True) or not cfg.get("watch_collections"):
-                return
-            await self.collect(ctx, None)
-            prices.prune(int(cfg.get("keep_days", 30)))
+            await self.collector_tick(ctx, every)
 
         self._scan_limit = scan_limit
 
@@ -720,10 +734,39 @@ class TelegramNftModule(Module):
             except Exception:  # noqa: BLE001
                 log.warning("could not read resale commission from app config; using configured fees")
 
-    async def collect(self, ctx: ModuleContext, collections: list[str] | None) -> dict[str, Any]:
-        cols = collections or list(ctx.config.get("watch_collections") or [])
+    async def collector_tick(self, ctx: ModuleContext, every: int) -> dict[str, Any]:
+        """One scheduler tick: collect the watch-list if due. Returns why it did / did not."""
+        cfg = ctx.config
+        if not cfg.get("collector_enabled", True):
+            return self._skip("collector_enabled = false")
+        due, age = self.watch.due(every)
+        if not due:
+            return self._skip(f"last snapshot {age}s ago, next in {every - (age or 0)}s")
+        if self._collect_lock.locked():
+            return self._skip("a collection is already running")
+        if not self.acc.logged_in and {"telegram", "portals"} & set(self.enabled):
+            return self._skip("waiting for Telegram login (telegram_nft_login_start)")
+        wl = await self.watch.resolve(cfg)
+        if not wl["collections"]:
+            return self._skip("watch-list empty: set watch_collections or watch_auto = true")
+        res = await self.collect(ctx, None, wl["collections"])
+        self.prices.prune(int(cfg.get("keep_days", 30)))
+        return res
+
+    def _skip(self, why: str) -> dict[str, Any]:
+        self.collect_state["skipped"] = why
+        return {"skipped": why}
+
+    async def collect(self, ctx: ModuleContext, collections: list[str] | None,
+                      _watch: list[str] | None = None) -> dict[str, Any]:
+        full = not collections  # the whole watch-list: counts as the scheduled snapshot
+        cols = collections or _watch or (await self.watch.resolve(ctx.config))["collections"]
         if not cols:
-            return {"error": "no collections: pass some or set watch_collections in config"}
+            return {"error": "no collections: pass some, set watch_collections or watch_auto = true in config"}
+        async with self._collect_lock:
+            return await self._collect(cols, full)
+
+    async def _collect(self, cols: list[str], full: bool) -> dict[str, Any]:
         rows, errs = 0, {}
         ts = int(time.time())
         for name in self.enabled:
@@ -741,7 +784,9 @@ class TelegramNftModule(Module):
                 except Exception as e:  # noqa: BLE001  (isolate each market / collection)
                     errs[f"{name}:{col}"] = f"{type(e).__name__}: {e}"[:300]
         self.collect_state = {"last_run": ts, "rows": rows, "errors": errs}
-        return self.collect_state
+        if full:
+            self.watch.mark({"ts": ts, "rows": rows, "errors": errs, "collections": cols})
+        return dict(self.collect_state)
 
     def _own_sellers(self) -> set[str]:
         own = set()
@@ -817,9 +862,18 @@ class TelegramNftModule(Module):
             "ton_wallet_configured": ton_ok,
             "getgems_api_key": self.gg.configured(),
             "markets_enabled": self.enabled,
-            "collector": {**self.collect_state,
-                          "watch_collections": ctx.config.get("watch_collections") or []},
+            "collector": {**self.collect_state, **await self._watching(ctx)},
         }
+
+    async def _watching(self, ctx: ModuleContext) -> dict[str, Any]:
+        try:  # config + cached auto-list only: health does no network I/O
+            wl = await self.watch.resolve(ctx.config, cached_only=True)
+        except Exception as e:  # noqa: BLE001  (health must never fail)
+            return {"watch_collections": ctx.config.get("watch_collections") or [],
+                    "watch_error": f"{type(e).__name__}: {e}"[:200]}
+        last = self.watch.last_ts()
+        return {"watch_collections": wl["collections"], "watching": wl,
+                "last_snapshot_age_s": int(time.time()) - last if last else None}
 
     async def opportunities(self, ctx: ModuleContext) -> list[Opportunity]:
         cfg = ctx.config

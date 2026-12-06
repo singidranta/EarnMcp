@@ -61,8 +61,11 @@ telegram_nft_login_start(phone) ..."*.
 
 ### How deals are found
 
-The background collector runs every `collect_every_s` for the collections in
-`watch_collections`, on every market that is available. It stores the cheapest `scan_limit`
+The background collector takes a snapshot every `collect_every_s` (starting right after the
+server starts, once Telegram is logged in; the last collection time is persisted, so restarts
+do not re-collect while it is fresh) for the watch-list: `watch_collections` plus, with
+`watch_auto = true`, up to `watch_auto_max` liquid collections whose floor fits the per-trade
+budget (`health()` / `collect_now` show what is watched and why). It stores the cheapest `scan_limit`
 listings per market as a snapshot. Telegram listings that also have a TON price get an extra
 TON row so they compare with TON markets.
 
@@ -89,7 +92,14 @@ carries the money action and params that take it (`buy_gift` or `market_buy`).
 | `mode`, `dry_run`, `limits` | from `[money]` | standard per-module guard settings (STARS and TON) |
 | `watch_collections` | `[]` | collection names the collector snapshots (e.g. `["Plush Pepe", "Durov's Cap"]`) |
 | `collector_enabled` | `true` | turn the background collector off |
-| `collect_every_s` | `900` | collector interval (min 60) |
+| `collect_every_s` | `900` | snapshot interval (min 60). The last collection time is stored, so a restart does not re-collect while the last snapshot is fresher than this |
+| `collector_tick_s` | `60` | how often the collector checks whether a snapshot is due; first check right at server start, collects only when logged in |
+| `watch_auto` | `false` | also watch Telegram gift collections whose floor fits the per-trade budget and that are liquid |
+| `watch_auto_max` | `8` | most auto-picked collections (merged with `watch_collections`) |
+| `watch_auto_min_listings` | `20` | minimum gifts on resale for a collection to count as liquid |
+| `watch_auto_refresh_s` | `86400` | how long the auto-picked list is cached in the store |
+| `watch_auto_budget` | — | per-currency per-trade budget for auto-picking; the minimum of this, `max_price` and `limits.per_action` is used |
+| `stars_per_ton` | — | fallback Stars/TON rate to compare Stars floors with a TON budget (normally learnt from Telegram listings priced in both) |
 | `scan_limit` | `50` | listings per market and collection per snapshot |
 | `keep_days` | `30` | snapshot retention |
 | `snapshot_max_age_s` | `3600` | snapshots older than this are not "current" for scans |
