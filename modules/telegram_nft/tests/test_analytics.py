@@ -29,30 +29,32 @@ async def test_scan_math_is_conservative_and_after_fees(make_module, tmp_path):
     store = ctx.module.prices
     seed(store)
     fees = Fees.from_config(None)
-    deals = scan(store, fees, max_age_s=600, lookback_hours=2, min_discount_pct=Decimal(15))
+    deals = scan(store, fees, max_age_s=600, lookback_hours=2, min_snapshots=2, min_discount_pct=Decimal(15))
     assert len(deals) == 1
     d = deals[0]
     # next cheapest Cozy now = 1500, median Cozy floor excluding the item = median(1400, 1500) = 1450
     assert d["key"] == "plushpepe-1" and d["fair_price"] == "1450"
     assert d["fair_basis"]["next_cheapest_same_model"] == "1500"
     assert d["discount_pct"] == "31"
+    assert d["confidence"] == "medium" and "2 snapshot(s)" in d["why"]
     assert d["expected_profit"] == "160"  # 1450 * (1 - 20%) - 1000
     assert d["roi_pct"] == "16"
     # filters
-    assert scan(store, fees, max_age_s=600, lookback_hours=2, max_price=Decimal(900)) == []
-    assert scan(store, fees, max_age_s=600, lookback_hours=2, exclude_sellers={"7"}) == []
-    assert scan(store, fees, max_age_s=600, lookback_hours=2, min_discount_pct=Decimal(40)) == []
+    assert scan(store, fees, max_age_s=600, lookback_hours=2, min_snapshots=2, max_price=Decimal(900)) == []
+    assert scan(store, fees, max_age_s=600, lookback_hours=2, min_snapshots=2, exclude_sellers={"7"}) == []
+    assert scan(store, fees, max_age_s=600, lookback_hours=2, min_snapshots=2, min_discount_pct=Decimal(40)) == []
     # higher fees eat the edge
     pricey = Fees.from_config({"telegram": {"sell_pct": 35}})
-    assert scan(store, pricey, max_age_s=600, lookback_hours=2) == []
+    assert scan(store, pricey, max_age_s=600, lookback_hours=2, min_snapshots=2) == []
     # a lone item with no comparables gets no estimate
     store.record([L("PlushPepe-50", 10, model="Rare")])
-    assert all(x["model"] != "Rare" for x in scan(store, fees, max_age_s=600, lookback_hours=2,
+    assert all(x["model"] != "Rare" for x in scan(store, fees, max_age_s=600, lookback_hours=2, min_snapshots=2,
                                                   min_discount_pct=Decimal(0)))
 
 
 async def test_history_and_opportunities(make_module, tmp_path):
-    rt, ctx = make_runtime_for_test(make_module(), tmp_path)
+    rt, ctx = make_runtime_for_test(make_module(), tmp_path,
+                                    modules={"telegram_nft": {"min_snapshots": 2}})
     seed(ctx.module.prices)
     hist = await ctx_tool(ctx, "price_history")(collection="plush pepe", model="Cozy", hours=2)
     assert [h["floor"] for h in hist] == ["1400", "1000"] and hist[-1]["listings_seen"] == 3
@@ -72,7 +74,8 @@ async def test_history_and_opportunities(make_module, tmp_path):
 
 async def test_opportunities_respect_max_price_config(make_module, tmp_path):
     rt, ctx = make_runtime_for_test(make_module(), tmp_path,
-                                    modules={"telegram_nft": {"max_price": {"STARS": 500}}})
+                                    modules={"telegram_nft": {"max_price": {"STARS": 500},
+                                                              "min_snapshots": 2}})
     seed(ctx.module.prices)
     assert await ctx.module.opportunities(ctx) == []
 

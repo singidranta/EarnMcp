@@ -57,6 +57,7 @@ mode = "manual"
 watch_collections = ["Plush Pepe", "Durov's Cap"]
 collect_every_s = 900
 lookback_hours = 48
+min_snapshots = 3               # distinct price snapshots of a model's floor before scan_deals trusts a deal
 min_discount_pct = 15
 max_price = { STARS = 3000, TON = 20 }
 markets = ["telegram", "portals", "getgems"]
