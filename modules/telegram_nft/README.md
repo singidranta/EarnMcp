@@ -76,6 +76,10 @@ Profit is estimated as `fair × (1 − sell_pct − royalty_pct) − price × (1
 from config. Items are skipped when:
 
 - there is nothing to compare them with;
+- the evidence is thin (`confidence: low`): fewer than `min_snapshots` snapshots of the model
+  floor, fewer than `min_comparables` other listings now, or a floor that moves more than 50 %.
+  `scan_deals(allow_low_confidence=True)` shows them anyway, marked low. Every deal has
+  `confidence` (high/medium/low) and a short `why`;
 - the account or TON wallet is the seller;
 - the item is already in your positions.
 
@@ -95,6 +99,7 @@ carries the money action and params that take it (`buy_gift` or `market_buy`).
 | `snapshot_max_age_s` | `3600` | snapshots older than this are not "current" for scans |
 | `lookback_hours` | `48` | history window for the median floor |
 | `min_comparables` | `2` | other current listings needed when there is no history |
+| `min_snapshots` | `3` | distinct snapshots of a model's floor before a deal counts (fewer = `confidence: low`, hidden unless `allow_low_confidence`) |
 | `min_discount_pct` | `15` | minimum discount for `opportunities()` |
 | `max_price` | `{}` | per-currency cap for `opportunities()`, e.g. `{ STARS = 3000, TON = 20 }` |
 | `max_opportunities` | `20` | |

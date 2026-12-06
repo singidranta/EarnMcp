@@ -7,6 +7,15 @@ Fair price of a listing = the conservative (lower) of
     the item itself (so a long-standing cheap listing cannot define its own "fair" price).
 With no comparable at all an item is skipped: no estimate, no deal.
 
+One snapshot is not evidence: a cheap listing next to the next-cheapest one in a thin book can be
+a stale listing or a cheap variant. So every deal carries a `confidence`:
+  - medium: both estimates exist, >= min_comparables listings of the model now and the model floor
+    was seen in >= min_snapshots distinct snapshots over lookback_hours;
+  - high:   medium with twice the snapshots, one more comparable and a stable floor
+    (historical floors and next-cheapest-now agree within 25 %);
+  - low:    anything less (a single snapshot, only history, few comparables) or a floor that
+    jumps around by more than 50 %. Low deals are hidden unless allow_low_confidence=True.
+
 Expected profit = fair * (1 - sell_fee% - royalty%) - price * (1 + buy_fee%).
 """
 
@@ -185,10 +194,42 @@ def row_listing(r: dict[str, Any]) -> Listing:
                    slug=r["item_key"] if "-" in r["item_key"] and ":" not in r["item_key"] else None)
 
 
+def _pct(a: Decimal, b: Decimal) -> Decimal:
+    return (abs(a - b) / b * 100) if b > 0 else Decimal(0)
+
+
+def _confidence(others: list[Decimal], per_snap: dict[int, Decimal], hist_floor: Decimal | None,
+                min_comparables: int, min_snapshots: int) -> tuple[str, str]:
+    """How much the fair price can be trusted, and a one-line reason the LLM can repeat."""
+    n_snap, n_cmp = len(per_snap), len(others)
+    floors = list(per_snap.values())
+    # how much the model floor moved over the window, and how far "now" is from "usually"
+    floor_range = _pct(max(floors), min(floors)) if floors else Decimal(0)
+    disagree = _pct(others[0], hist_floor) if others and hist_floor else Decimal(0)
+    parts = [f"{n_snap} snapshot(s) of the model floor (need {min_snapshots})",
+             f"{n_cmp} other listing(s) now (need {min_comparables})"]
+    if floors:
+        parts.append(f"floor range {floor_range.quantize(Decimal(1))}%")
+    if others and hist_floor:
+        parts.append(f"next-cheapest vs median floor {disagree.quantize(Decimal(1))}% apart")
+    if hist_floor is None or not others or n_snap < max(min_snapshots, 2) or n_cmp < min_comparables:
+        level = "low"
+    elif n_snap >= 2 * max(min_snapshots, 2) and n_cmp > min_comparables \
+            and floor_range <= 25 and disagree <= 25:
+        level = "high"
+    else:
+        level = "medium"
+    if level != "low" and (floor_range > 50 or disagree > 50):
+        level = "low" if level == "medium" else "medium"
+        parts.append("volatile floor: downgraded")
+    return level, "; ".join(parts)
+
+
 def scan(store: PriceStore, fees: Fees, *, max_age_s: int, lookback_hours: float,
          max_price: Decimal | None = None, min_discount_pct: Decimal = Decimal(10),
          currency: str | None = None, market: str | None = None, collection: str | None = None,
-         min_comparables: int = 2, exclude_sellers: set[str] | None = None,
+         min_comparables: int = 2, min_snapshots: int = 3, allow_low_confidence: bool = False,
+         exclude_sellers: set[str] | None = None,
          exclude_keys: set[str] | None = None) -> list[dict[str, Any]]:
     """Underpriced listings with honest expected profit after fees, best first."""
     rows = store.latest(max_age_s, market, collection)
@@ -230,6 +271,9 @@ def scan(store: PriceStore, fees: Fees, *, max_age_s: int, lookback_hours: float
             fair = min(candidates)
             if fair <= 0 or price >= fair:
                 continue
+            confidence, why = _confidence(others, per_snap, hist_floor, min_comparables, min_snapshots)
+            if confidence == "low" and not allow_low_confidence:
+                continue
             discount = (fair - price) / fair * 100
             if discount < min_discount_pct:
                 continue
@@ -247,6 +291,7 @@ def scan(store: PriceStore, fees: Fees, *, max_age_s: int, lookback_hours: float
                 "fair_basis": {"next_cheapest_same_model": fmt(others[0]) if others else None,
                                "median_floor_lookback": fmt(q(hist_floor, cur)) if hist_floor else None,
                                "comparables_now": len(others), "snapshots": len(per_snap)},
+                "confidence": confidence, "why": why,
                 "discount_pct": fmt(discount.quantize(Decimal("0.1"))),
                 "expected_profit": fmt(q(profit, cur)),
                 "roi_pct": fmt((profit / cost * 100).quantize(Decimal("0.1"))),

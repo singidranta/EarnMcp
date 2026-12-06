@@ -635,16 +635,21 @@ class TelegramNftModule(Module):
         @friendly_errors
         async def scan_deals(max_price: str | None = None, min_discount_pct: float = 15,
                              currency: str | None = None, market: str | None = None,
-                             collection: str | None = None, refresh: bool = False, limit: int = 20) -> Any:
+                             collection: str | None = None, refresh: bool = False, limit: int = 20,
+                             allow_low_confidence: bool = False) -> Any:
             """Underpriced listings from recent snapshots: fair price estimated from the next-cheapest
             listing with the same model and the median model floor over lookback_hours, minus market
             fee + royalty (configurable). max_price in the listing currency (STARS or TON).
-            refresh=True collects fresh snapshots first. Each deal has the tool + params to take it."""
+            refresh=True collects fresh snapshots first. Each deal has the tool + params to take it,
+            plus confidence (high/medium/low) and why. A deal needs min_snapshots (config, default 3)
+            snapshots of the model floor; low-confidence deals (e.g. a single snapshot) are hidden
+            unless allow_low_confidence=True -- treat those as unverified, not as underpriced."""
             if refresh:
                 await self.collect(ctx, [collection] if collection else None)
             deals = self._scan(ctx, max_price=dec(max_price) if max_price else None,
                                min_discount_pct=dec(min_discount_pct), currency=currency,
-                               market=market, collection=collection)
+                               market=market, collection=collection,
+                               allow_low_confidence=allow_low_confidence)
             return [self._deal_public(d) for d in deals[:limit]]
 
         @ctx.tool()
@@ -760,6 +765,7 @@ class TelegramNftModule(Module):
         return scan(self.prices, self.fees, max_age_s=int(cfg.get("snapshot_max_age_s", 3600)),
                     lookback_hours=float(cfg.get("lookback_hours", 48)),
                     min_comparables=int(cfg.get("min_comparables", 2)),
+                    min_snapshots=int(cfg.get("min_snapshots", 3)),
                     exclude_sellers=self._own_sellers(), exclude_keys=held, **kw)
 
     def _deal_public(self, d: dict[str, Any]) -> dict[str, Any]:
