@@ -252,3 +252,27 @@ async def test_loss_sales_default_is_deny(tmp_path):
     d = await rt.guard.request("seller", "sell", {}, cost_basis=Money(amount=10, currency="USD"),
                                proceeds=Money(amount=9, currency="USD"))
     assert d.status == "denied"
+
+
+async def test_spend_room_mirrors_limits_read_only(tmp_path):
+    rt, ctx = make_runtime_for_test(
+        Shop(), tmp_path, mode="limits", dry_run=False,
+        limits={"per_action": {"TON": 5}, "daily": {"TON": 8}, "bankroll": {"TON": 100}},
+        modules={"shop": {"limits": {"per_action": {"TON": 4}}}})
+    assert ctx.spend_room("ton") == Decimal(4)  # module per_action is the tightest
+    assert ctx.spend_room("STARS") is None  # no limits for that currency
+    rt.ledger.record("shop", "buy", LedgerEntry(amount=Decimal("-6"), currency="TON"), False)
+    assert ctx.spend_room("TON") == Decimal(2)  # daily 8 - spent 6
+    # a cost within the room runs on its own, one above it waits for the user
+    assert (await rt.guard.request("shop", "buy", {"x": 1}, ton(2))).status == "executed"
+    assert (await rt.guard.request("shop", "buy", {"x": 1}, ton(3))).status == "pending"
+    rt.ledger.record("shop", "buy", LedgerEntry(amount=Decimal("-2"), currency="TON"), False)
+    assert ctx.spend_room("TON") == Decimal(0)  # never negative
+
+
+async def test_spend_room_in_auto_mode_is_bankroll_left(tmp_path):
+    rt, ctx = make_runtime_for_test(Shop(), tmp_path, mode="auto", dry_run=False,
+                                    limits={"per_action": {"TON": 5}, "bankroll": {"TON": 50}})
+    rt.ledger.record("shop", "buy", LedgerEntry(amount=Decimal("-60"), currency="TON"), False)
+    rt.ledger.record("shop", "sell", LedgerEntry(amount=Decimal("30"), currency="TON"), False)
+    assert ctx.spend_room("TON") == Decimal(20)  # per_action does not apply in auto

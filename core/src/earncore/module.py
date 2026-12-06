@@ -170,3 +170,9 @@ class ModuleContext:
 
     def spent_today(self, currency: str) -> str:
         return f"{self._rt.ledger.spent_today(currency, self.name, simulated=self.dry_run):f}"
+
+    def spend_room(self, currency: str) -> Decimal | None:
+        """Largest single cost in `currency` that would currently pass the guard's limits
+        (per_action, daily left, bankroll left; global and module scope). None = unlimited.
+        Use it to hide offers the user cannot take; the guard still checks every request."""
+        return self._rt.guard.spend_room(self.name, currency)

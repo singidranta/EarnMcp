@@ -137,6 +137,30 @@ class Guard:
         val = mod if mod is not None else self.config.raw.get("money", {}).get("breakeven_after_days", 30)
         return None if val is None else float(val)
 
+    # read-only view of the limits -----------------------------------------------
+    def spend_room(self, module: str, currency: str) -> Decimal | None:
+        """Largest single cost in `currency` the module can spend right now without the guard
+        asking for approval or denying it for limits: the min over global + module scope of
+        bankroll left and, unless mode=auto, per_action and daily left. None = no such limit.
+        Read-only: it changes nothing and the guard still checks every request itself."""
+        cur = currency.upper()
+        dry = self.config.module_dry_run(module)
+        auto = self.mode(module) == Mode.AUTO
+        room: list[Decimal] = []
+        for lim, scope in ((self.config.limits, None), (self.config.module_limits(module), module)):
+            cap = lim.bankroll.get(cur)
+            if cap is not None:
+                room.append(cap + self.ledger.net(cur, scope, simulated=dry))
+            if auto:
+                continue
+            per = lim.per_action.get(cur)
+            if per is not None:
+                room.append(per)
+            day = lim.daily.get(cur)
+            if day is not None:
+                room.append(day - self.ledger.spent_today(cur, scope, simulated=dry))
+        return max(min(room), Decimal(0)) if room else None
+
     def loss_check(self, ma: MoneyAction, cost_basis: Money | None, proceeds: Money | None,
                    held_since: datetime | None = None) -> str:
         """Non-empty reason when a sale would not clear break-even (+ min_profit_pct).

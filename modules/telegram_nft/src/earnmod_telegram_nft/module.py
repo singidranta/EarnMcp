@@ -636,17 +636,42 @@ class TelegramNftModule(Module):
         @friendly_errors
         async def scan_deals(max_price: str | None = None, min_discount_pct: float = 15,
                              currency: str | None = None, market: str | None = None,
-                             collection: str | None = None, refresh: bool = False, limit: int = 20) -> Any:
+                             collection: str | None = None, refresh: bool = False, limit: int = 20,
+                             include_over_limit: bool = False) -> Any:
             """Underpriced listings from recent snapshots: fair price estimated from the next-cheapest
             listing with the same model and the median model floor over lookback_hours, minus market
             fee + royalty (configurable). max_price in the listing currency (STARS or TON).
-            refresh=True collects fresh snapshots first. Each deal has the tool + params to take it."""
+            refresh=True collects fresh snapshots first. Each deal has the tool + params to take it.
+            By default only deals you can take now are returned: cost incl. buy fees/gas <= cap per
+            currency (the lowest of module max_price and what the money limits leave: per-action,
+            daily, bankroll). include_over_limit=True shows the rest too (marked over_limit).
+            Returns {"deals": [...], "cap": {currency: max cost}, "filtered_over_limit": N, "note"}
+            (with include_over_limit: "over_limit": N instead of filtered_over_limit)."""
             if refresh:
                 await self.collect(ctx, [collection] if collection else None)
             deals = self._scan(ctx, max_price=dec(max_price) if max_price else None,
                                min_discount_pct=dec(min_discount_pct), currency=currency,
                                market=market, collection=collection)
-            return [self._deal_public(d) for d in deals[:limit]]
+            caps = self._spend_caps(ctx, {d["currency"] for d in deals})
+            shown, over = [], 0
+            for d in deals:
+                fits = self._fits(d, caps)
+                if not fits:
+                    over += 1
+                    if not include_over_limit:
+                        continue
+                shown.append({**self._deal_public(d), **({} if fits else {"over_limit": True})})
+            res: dict[str, Any] = {"deals": shown[:limit]}
+            if caps:
+                res["cap"] = {c: fmt(v) for c, (v, _) in caps.items()}
+            if over:
+                res["over_limit" if include_over_limit else "filtered_over_limit"] = over
+                why = ", ".join(f"{c}: {fmt(v)} ({src})" for c, (v, src) in caps.items())
+                res["note"] = (f"{over} deal(s) cost more than you can spend now ({why})"
+                               + ("; they are marked over_limit and would not run on their own"
+                                  if include_over_limit else
+                                  "; pass include_over_limit=true to see them"))
+            return res
 
         @ctx.tool()
         @friendly_errors
@@ -763,6 +788,29 @@ class TelegramNftModule(Module):
                     min_comparables=int(cfg.get("min_comparables", 2)),
                     exclude_sellers=self._own_sellers(), exclude_keys=held, **kw)
 
+    def _deal_cost(self, d: dict[str, Any]) -> Decimal:
+        """What taking the deal costs through the guard: price + buy fee + gas allowance."""
+        return self.fees.gross_buy(d["market"], dec(d["price"])) + self.gas_allowance(d["market"])
+
+    def _spend_caps(self, ctx: ModuleContext, currencies: set[str]) -> dict[str, tuple[Decimal, str]]:
+        """Per currency: (max cost of one deal, where it comes from); absent = no cap."""
+        cfg_caps = {k.upper(): dec(v) for k, v in (ctx.config.get("max_price") or {}).items()}
+        out: dict[str, tuple[Decimal, str]] = {}
+        for cur in sorted(currencies):
+            cands = []
+            if cur in cfg_caps:
+                cands.append((cfg_caps[cur], "module max_price"))
+            room = ctx.spend_room(cur)
+            if room is not None:
+                cands.append((room, "money limits left"))
+            if cands:
+                out[cur] = min(cands, key=lambda c: c[0])
+        return out
+
+    def _fits(self, d: dict[str, Any], caps: dict[str, tuple[Decimal, str]]) -> bool:
+        cap = caps.get(d["currency"])
+        return cap is None or self._deal_cost(d) <= cap[0]
+
     def _deal_public(self, d: dict[str, Any]) -> dict[str, Any]:
         out = {k: v for k, v in d.items() if not k.startswith("_")}
         tool, action, params = self._take(d)
@@ -827,12 +875,11 @@ class TelegramNftModule(Module):
 
     async def opportunities(self, ctx: ModuleContext) -> list[Opportunity]:
         cfg = ctx.config
-        caps = {k.upper(): dec(v) for k, v in (cfg.get("max_price") or {}).items()}
         deals = self._scan(ctx, min_discount_pct=dec(cfg.get("min_discount_pct", 15)))
+        caps = self._spend_caps(ctx, {d["currency"] for d in deals})
         out = []
         for d in deals:
-            cap = caps.get(d["currency"])
-            if cap is not None and dec(d["price"]) > cap:
+            if not self._fits(d, caps):  # module max_price / money limits: not takeable now
                 continue
             tool, action, params = self._take(d)
             risk = "medium" if d["fair_basis"]["comparables_now"] >= 3 and \
