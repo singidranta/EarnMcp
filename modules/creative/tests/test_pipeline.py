@@ -32,7 +32,7 @@ def test_meshtools_inspect_and_convert(tmp_path):
 async def test_convert_model_trimesh_and_blender_only_formats(make):
     rt, ctx, aid = await _ready_asset(make)
     res = await ctx_tool(ctx, "convert_model")(asset_id=aid, formats=["obj", "stl", "fbx"])
-    assert set(res["outputs"]) == {"obj", "stl"}
+    assert {"obj", "stl"} <= set(res["outputs"])  # + fbx when Blender is installed
     if not ctx.module.blender.available():
         assert "Blender" in res["errors"]["fbx"]
     asset = await ctx_tool(ctx, "get_asset")(asset_id=aid)

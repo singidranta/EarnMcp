@@ -93,3 +93,13 @@ class Blender:
                      size: int = 768, engine: str = "BLENDER_EEVEE_NEXT") -> dict[str, Any]:
         return await self.run({"op": "render", "input": str(src), "out_dir": str(out_dir),
                                "frames": frames, "size": size, "engine": engine})
+
+    async def run_script(self, script: str | Path, out_dir: str | Path) -> tuple[int, str]:
+        """Run a user/Claude-written build script headless: `blender -b --factory-startup
+        --python <script> -- <out_dir>`. The script writes its results into out_dir (its
+        last argv item). Returns (exit code, log tail)."""
+        if not self.available():
+            raise BlenderUnavailable("blender binary not found (install Blender or set blender_path)")
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        argv = [self.path, "-b", "--factory-startup", "--python", str(script), "--", str(out_dir)]
+        return await self.runner(argv, self.timeout)
