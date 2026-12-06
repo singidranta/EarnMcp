@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -26,6 +27,7 @@ from earnmod_markets.exchanges import ExchangeHub, split_symbol
 
 TERMINAL = {"closed", "canceled", "expired", "rejected"}
 ZERO = Decimal(0)
+DUST = Decimal("1e-12")
 
 
 def D(x: Any) -> Decimal:
@@ -62,6 +64,11 @@ CREATE TABLE IF NOT EXISTS {t:cost_basis} (
     book TEXT NOT NULL, exchange TEXT NOT NULL, asset TEXT NOT NULL, quote TEXT NOT NULL,
     qty TEXT NOT NULL DEFAULT '0', cost TEXT NOT NULL DEFAULT '0', realized TEXT NOT NULL DEFAULT '0',
     PRIMARY KEY (book, exchange, asset, quote));
+CREATE TABLE IF NOT EXISTS {t:lots} (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, book TEXT NOT NULL, exchange TEXT NOT NULL,
+    asset TEXT NOT NULL, quote TEXT NOT NULL, ts TEXT NOT NULL, qty TEXT NOT NULL,
+    qty_left TEXT NOT NULL, unit_cost TEXT NOT NULL, source TEXT);
+CREATE INDEX IF NOT EXISTS {t:lots_pos} ON {t:lots}(book, exchange, asset, quote);
 """
 
 DEC_FIELDS = ("amount", "price", "filled", "cost", "fee", "reserved", "reserved_fee", "locked",
@@ -136,20 +143,101 @@ class Trader:
                                 (o["book"], o["exchange"], base, quote))
         qty, cost, realized = (D(rows[0]["qty"]), D(rows[0]["cost"]), D(rows[0]["realized"])) if rows \
             else (ZERO, ZERO, ZERO)
-        fee_q = fee if fee_ccy == quote else (fee * price if fee_ccy == base else ZERO)
+        if fee_ccy in (quote, base):
+            fee_q = fee if fee_ccy == quote else fee * price
+        else:  # fee paid in a third currency (e.g. BNB): count it at the taker rate, conservatively
+            fee_q = amount * price * D(o.get("_taker") or self.default_fee())
         if o["side"] == "buy":
             got = amount - (fee if fee_ccy == base else ZERO)
-            qty, cost = qty + got, cost + amount * price + (fee if fee_ccy == quote else ZERO)
+            add = amount * price + (fee_q if fee_ccy != base else ZERO)
+            qty, cost = qty + got, cost + add
+            if got > 0:
+                self._add_lot(o["book"], o["exchange"], base, quote, got, add / got, o["id"])
         else:
             avg = cost / qty if qty > 0 else ZERO
             sold = min(amount, qty)
             realized += amount * price - fee_q - avg * sold
             qty, cost = qty - sold, cost - avg * sold
+            if qty <= DUST:
+                qty = cost = ZERO
+            self._consume_lots(o["book"], o["exchange"], base, quote, sold)
+        self._set_basis(o["book"], o["exchange"], base, quote, qty, cost, realized)
+
+    def default_fee(self) -> Decimal:
+        return D(self.cfg.get("default_fee", "0.001"))
+
+    def _set_basis(self, book: str, ex: str, base: str, quote: str, qty: Decimal, cost: Decimal,
+                   realized: Decimal) -> None:
         self.store.execute(
             "INSERT INTO {t:cost_basis}(book,exchange,asset,quote,qty,cost,realized) VALUES(?,?,?,?,?,?,?)"
             " ON CONFLICT(book,exchange,asset,quote) DO UPDATE SET qty=excluded.qty, cost=excluded.cost,"
             " realized=excluded.realized",
-            (o["book"], o["exchange"], base, quote, fmt(qty), fmt(cost), fmt(realized)))
+            (book, ex, base, quote, fmt(qty), fmt(cost), fmt(realized)))
+
+    # lots: only for the age of a position (held_since); the cost basis is the average cost
+    def _add_lot(self, book: str, ex: str, base: str, quote: str, qty: Decimal, unit_cost: Decimal,
+                 source: str, ts: str | None = None) -> None:
+        self.store.execute(
+            "INSERT INTO {t:lots}(book,exchange,asset,quote,ts,qty,qty_left,unit_cost,source)"
+            " VALUES(?,?,?,?,?,?,?,?,?)",
+            (book, ex, base, quote, ts or _now(), fmt(qty), fmt(qty), fmt(unit_cost), source))
+
+    def _consume_lots(self, book: str, ex: str, base: str, quote: str, qty: Decimal) -> None:
+        """FIFO: a sale closes the oldest lots first."""
+        for lot in self.store.query(
+                "SELECT id, qty_left FROM {t:lots} WHERE book=? AND exchange=? AND asset=? AND quote=?"
+                " AND qty_left != '0' ORDER BY ts, id", (book, ex, base, quote)):
+            if qty <= 0:
+                break
+            left = D(lot["qty_left"])
+            take = min(left, qty)
+            qty -= take
+            rest = left - take
+            self.store.execute("UPDATE {t:lots} SET qty_left=? WHERE id=?",
+                               (fmt(rest) if rest > DUST else "0", lot["id"]))
+
+    def lots(self, book: str, ex: str, base: str, quote: str) -> list[dict[str, Any]]:
+        return self.store.query(
+            "SELECT ts, qty, qty_left, unit_cost, source FROM {t:lots} WHERE book=? AND exchange=?"
+            " AND asset=? AND quote=? AND qty_left != '0' ORDER BY ts, id", (book, ex, base, quote))
+
+    def position(self, book: str, ex: str, symbol: str) -> dict[str, Any] | None:
+        """Tracked position from fills made through this module (and imports): qty, total cost
+        incl. buy fees, average cost per unit, realized P&L and held_since (oldest open lot)."""
+        base, quote = split_symbol(symbol)
+        rows = self.store.query("SELECT * FROM {t:cost_basis} WHERE book=? AND exchange=? AND asset=?"
+                                " AND quote=?", (book, ex, base, quote))
+        if not rows:
+            return None
+        qty, cost = D(rows[0]["qty"]), D(rows[0]["cost"])
+        lots = self.lots(book, ex, base, quote)
+        return {"book": book, "exchange": ex, "symbol": f"{base}/{quote}", "asset": base, "quote": quote,
+                "qty": qty, "cost": cost, "avg": cost / qty if qty > 0 else ZERO,
+                "realized": D(rows[0]["realized"]),
+                "opened": parse_ts(lots[0]["ts"]) if lots else None,
+                "held_since": parse_ts(lots[-1]["ts"]) if lots else None, "lots": len(lots)}
+
+    def held_since(self, book: str, ex: str, symbol: str, amount: Decimal) -> datetime | None:
+        """Age of `amount` for the break-even rule: a sale takes the oldest lots first (FIFO), and is
+        only as old as the YOUNGEST lot it needs. So a fresh top-up never inherits an old lot's age."""
+        base, quote = split_symbol(symbol)
+        lots = self.lots(book, ex, base, quote)
+        got = ZERO
+        for lot in lots:
+            got += D(lot["qty_left"])
+            if got + DUST >= amount:
+                return parse_ts(lot["ts"])
+        return parse_ts(lots[-1]["ts"]) if lots else None
+
+    def import_position(self, book: str, ex: str, symbol: str, qty: Decimal, unit_cost: Decimal,
+                        held_since: str | None) -> dict[str, Any]:
+        """Record holdings bought outside this module (the user's own figures)."""
+        base, quote = split_symbol(symbol)
+        pos = self.position(book, ex, symbol)
+        q0, c0, r0 = (pos["qty"], pos["cost"], pos["realized"]) if pos else (ZERO, ZERO, ZERO)
+        self._add_lot(book, ex, base, quote, qty, unit_cost, "import", held_since)
+        self._set_basis(book, ex, base, quote, q0 + qty, c0 + qty * unit_cost, r0)
+        return self.position(book, ex, symbol)  # type: ignore[return-value]
 
     def cost_basis(self, book: str, exchange: str | None = None) -> list[dict[str, Any]]:
         sql, args = "SELECT * FROM {t:cost_basis} WHERE book=?", [book]
@@ -188,6 +276,7 @@ class Trader:
         self.store.execute("UPDATE {t:orders} SET status='canceled', locked='0', note='paper reset'"
                            " WHERE book='paper' AND exchange=? AND status='open'", (account,))
         self.store.execute("DELETE FROM {t:cost_basis} WHERE book='paper' AND exchange=?", (account,))
+        self.store.execute("DELETE FROM {t:lots} WHERE book='paper' AND exchange=?", (account,))
         self.ensure_paper(account)
 
     # ledger math ----------------------------------------------------------------------
@@ -494,3 +583,8 @@ def _fill_note(o: dict[str, Any]) -> str:
 
 def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def parse_ts(s: str) -> datetime:
+    d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)

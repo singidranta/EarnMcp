@@ -24,10 +24,14 @@ Orders are plain spot orders that are meant to be filled.
 | `funding_arbitrage(symbols, notional, hold_intervals)` | cash-and-carry candidates: \|funding\| × intervals − 4 taker fees |
 | `strategies()` / `backtest(symbol, strategy, ...)` | sma_cross, rsi_reversion, breakout on stored OHLCV: return, buy & hold, max drawdown, Sharpe, trades, win rate, fees |
 | `alert_add` / `alerts_list` / `alert_remove` / `alerts_check` | price, 24h change, RSI, price vs SMA/EMA, volatility, funding alerts; delivered with `ctx.notify` |
-| `place_order(symbol, side, amount, order_type, limit_price, time_in_force, exchange)` | spot order via the guard |
+| `buy(symbol, amount, order_type, limit_price, exchange, force)` | buy with entry discipline; a filled buy gets a take-profit sell automatically |
+| `place_order(symbol, side, amount, order_type, limit_price, time_in_force, exchange, force)` | spot order via the guard (buys: entry check; sells: no-loss rule) |
 | `cancel_order(order_id)` | cancel via the guard; refunds the unused reservation in the ledger |
-| `orders(status, book)` / `sync_orders()` | orders placed by this module; refresh fills now |
-| `positions(book)` / `exposure(book)` | holdings valued at the bid, average cost, realized / unrealized P&L, concentration |
+| `orders(status, book)` / `sync_orders()` | orders placed by this module; refresh fills now (new buy fills get their take-profit) |
+| `positions(book)` / `exposure(book)` | holdings at the bid; for tracked positions: cost basis, avg cost, held since / days held, allowed min sell price, unrealized P&L after the sell fee, realized P&L, take-profit order |
+| `take_profit_set(symbol, pct, exchange, trail_pct)` | take-profit margin (and optional trailing) for one position; reprices now |
+| `manage_positions(dry=True)` | take-profit plan for every position; `dry=false` acts (the background job does it every `take_profit_every_s`) |
+| `position_import(symbol, amount, avg_cost, held_since, exchange)` | record holdings bought outside this module (user's figures, always needs approval) so they can be sold under the no-loss rule |
 | `balances(exchange)` | live exchange balances (needs keys) |
 | `paper_reset(exchange, confirm)` | reset a paper account to `paper_balances` |
 | `opportunities(refresh)` | same items as `earn_opportunities` for this module |
@@ -39,9 +43,10 @@ Orders are plain spot orders that are meant to be filled.
 | action | kind | cost given to the guard |
 |---|---|---|
 | `buy` | PURCHASE | `amount × price cap × (1 + taker fee)` in the quote currency (e.g. USDT) |
-| `sell` | SALE | none. Only assets already held can be sold (checked in paper and on the exchange) |
+| `sell` | SALE | none; `cost_basis`, `proceeds` and `held_since` for the no-loss rule (below) |
 | `cancel_order` | OTHER | none |
-| `settle_order` | OTHER | none. Books fills or refunds of resting orders found by the sync job |
+| `settle_order` | OTHER, bookkeeping | none. Books fills or refunds of resting orders found by the sync job |
+| `position_import` | OTHER, always asks | none. Records a cost basis for holdings bought elsewhere |
 
 - **Market orders are protected.** They go out as limit IOC orders at the current book price
   ± `max_slippage_pct`, so the guard's cost cap really is the most that can be spent.
@@ -58,6 +63,49 @@ Orders are plain spot orders that are meant to be filled.
   cancel needs your approval, so prefer IOC/market orders there.
 - Switching dry_run while paper orders are open: their simulated bookings are not mirrored into
   the real ledger, and dry runs never touch live orders.
+
+## Profit only: the no-loss rule, take-profit and entry discipline
+
+Goal: trade only in profit. A position may wait as long as it takes; it is never sold below what it
+cost. Spot only: no leverage, no shorting, no stop-losses.
+
+- **Cost basis** = average cost per exchange and book (paper and live separately), incl. buy fees
+  (a fee paid in a third coin such as BNB is counted at the taker rate, conservatively). Fills are
+  tracked as lots, so partial fills and several buys average correctly. Lots are only used for the
+  position's age.
+- **Every sell** passes the guard `cost_basis = avg cost × amount`, `proceeds = amount × worst price
+  × (1 − fee)` (market: price cap within `max_slippage_pct` and the taker fee; limit: the limit price
+  and the larger of maker/taker fee) and `held_since`. The guard refuses (`money.loss_sales = "deny"`)
+  or asks the user (`"approve"`) when proceeds < cost basis × (1 + `min_profit_pct`).
+- **held_since** is the age of what is being sold: sales take the oldest lots first, and a sale is as
+  old as the youngest lot it needs. After `breakeven_after_days` exact break-even is allowed, never
+  less; a fresh top-up does not inherit an old lot's age (otherwise buying more could be dumped at
+  break-even at once).
+- **Untracked holdings** (bought outside this module) are never sold blindly: record the user's own
+  purchase price with `position_import` (always asks the user).
+- Live prices are rounded **up** to the exchange tick before the check, so rounding never sells lower.
+
+**Take-profit manager.** After every filled buy (immediate, resting buy filled later, or an approved
+pending buy picked up by the job) one resting GTC limit sell covers the position at
+`target = avg cost × (1 + max(take_profit_pct, min_profit_pct)) / (1 − sell fee)`. The job
+(`take_profit_every_s`) keeps it alive: replaces it when the position size or cost basis changes,
+when the target moves by more than `take_profit_reprice_min_pct`, and after `breakeven_after_days`
+lowers it to exact break-even (`take_profit_breakeven`). It never places a price below the floor the
+guard allows. If the guard does not allow break-even yet (its `breakeven_after_days` differs), the
+order goes back to the target and break-even is retried a day later.
+Optional trailing (`take_profit_trail_pct` or `take_profit_set(..., trail_pct=)`): when the bid passes
+the target, the order is raised above the high (`high × (1 + trail)`); on a pull-back of `trail` % from
+the high, still above the target, the position is sold at once (limit IOC at the bid). If the price
+falls through the target first, the plain target order comes back. Paper fills of resting orders
+ignore queue position, so paper take-profits are a little optimistic. In `manual` mode each placement
+and reprice waits for approval; the manager does not pile up requests while one is pending.
+
+**Entry discipline.** A buy is refused when its target is out of reach: the move from the current bid
+to the take-profit target (spread + both fees + margin) must be ≤ `entry_atr_k` × ATR of the last
+`entry_atr_days` daily candles; with too few daily candles it is refused too. `force=true` skips the
+check and must only be used when the user explicitly asked for that buy; the guard's summary then
+says FORCED. The result has `entry_check` with the target, the move needed, ATR, spread, fees and
+`expected_profit_quote`. Opportunities carry `expected_profit_usd` (USDT/USDC/... count 1:1 as USD).
 
 ## Secrets (`.env`)
 
@@ -94,6 +142,15 @@ Public data needs no keys.
 | `opp_cache_s` | `60` | opportunities cache |
 | `alert_check_every_s` | `60` | alert job interval |
 | `order_sync_every_s` | `30` | resting-order fill/settlement job interval |
+| `min_profit_pct` | `money.min_profit_pct` | guard margin for sales of this module (overrides the global; crypto take-profits are small, e.g. `1`) |
+| `breakeven_after_days` | `30` | days after which break-even is allowed (the guard reads this key too; keep it in this section) |
+| `take_profit_auto` | `true` | place/maintain take-profit orders automatically |
+| `take_profit_pct` | `3` | target margin over cost basis after all fees (never below `min_profit_pct`) |
+| `take_profit_trail_pct` | `0` | trailing above the target (0 = off) |
+| `take_profit_breakeven` | `true` | lower the order to break-even after `breakeven_after_days` |
+| `take_profit_reprice_min_pct` | `0.2` | do not replace an order for a smaller price change |
+| `take_profit_every_s` | `60` | take-profit job interval |
+| `entry_atr_days` / `entry_atr_k` | `14` / `1.0` | entry check: target distance ≤ k × daily ATR(days) |
 | `ton_tokens` | `{USDT = <USDT jetton>}` | symbol → jetton master address shortcuts |
 | `tonapi_base`, `stonfi_base`, `dedust_base` | public endpoints | API bases |
 

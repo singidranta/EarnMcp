@@ -30,6 +30,14 @@ def make_candles(n: int = 300, start: float = 100.0, tf_ms: int = HOUR, end_ms: 
     return out
 
 
+def make_daily(n: int = 30, price: float = 100.0, range_pct: float = 6.0) -> list[list[float]]:
+    """Flat daily candles whose high-low range is range_pct % of price (ATR ~ range)."""
+    day = 86_400_000
+    end = (int(time.time() * 1000) // day) * day
+    half = price * range_pct / 200
+    return [[end - (n - 1 - i) * day, price, price + half, price - half, price, 100.0] for i in range(n)]
+
+
 class World:
     """Shared state of a fake exchange (books, tickers, orders)."""
 
@@ -46,6 +54,7 @@ class World:
         self.calls: list[str] = []
         self.configs: list[dict[str, Any]] = []
         self.fill_on_create = True
+        self.track_balances = False  # move base/quote balances on immediate fills
         self.set_market("BTC/USDT", bid, ask)
         self.funding["BTC/USDT:USDT"] = funding
 
@@ -119,6 +128,13 @@ class FakeExchange:
         if crosses and self.w.fill_on_create:
             o = {"id": oid, "status": "closed", "filled": amount, "cost": amount * best, "average": best,
                  "fee": {"cost": amount * best * 0.001, "currency": "USDT"}}
+            if self.w.track_balances:
+                base, quote = symbol.split("/")
+                sign = 1 if side == "buy" else -1
+                for asset, d in ((base, sign * amount), (quote, -sign * amount * best - amount * best * 0.001)):
+                    b = self.w.balance.setdefault(asset, {"free": 0.0, "used": 0.0, "total": 0.0})
+                    b["free"] += d
+                    b["total"] += d
         elif (params or {}).get("timeInForce") == "IOC":
             o = {"id": oid, "status": "canceled", "filled": 0.0, "cost": 0.0, "fee": None}
         else:
@@ -148,9 +164,16 @@ def worlds():
     ws = {"binance": World("binance", 100.0, 100.1, funding=0.0005),
           "okx": World("okx", 101.0, 101.2, funding=0.0001)}
     ws["binance"].candles[("BTC/USDT", "1h")] = make_candles(300)
+    for w in ws.values():
+        w.candles[("BTC/USDT", "1d")] = make_daily()
     ws["binance"].set_market("ETH/USDT", 50.0, 50.05, size=10, pct=-4.0)
     ws["binance"].set_market("SOL/USDT", 20.0, 20.02, size=10, pct=9.0)
     return ws
+
+
+@pytest.fixture
+def daily():
+    return make_daily
 
 
 @pytest.fixture

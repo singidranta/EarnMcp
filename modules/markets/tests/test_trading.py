@@ -6,7 +6,8 @@ from earncore.testing import ctx_tool, make_runtime_for_test
 from earnmod_markets.module import MarketsModule
 
 CFG = {"exchanges": ["binance", "okx"], "default_exchange": "binance", "universe": ["BTC/USDT"],
-       "paper_balances": {"USDT": 1000}, "max_slippage_pct": 0.5}
+       "paper_balances": {"USDT": 1000}, "max_slippage_pct": 0.5,
+       "take_profit_auto": False}  # order mechanics only; take-profit is tested in test_noloss.py
 KEY, SECRET = "bn-key-0123456789", "bn-secret-9876543210"
 
 
@@ -27,7 +28,7 @@ def net(rt, simulated, ccy="USDT"):
 
 
 # ------------------------------------------------------------------- paper ----------
-async def test_paper_market_buy_then_sell(tmp_path, factory):
+async def test_paper_market_buy_then_sell(tmp_path, factory, worlds):
     rt, ctx = rt_for(tmp_path, factory)
     place = ctx_tool(ctx, "place_order")
     r = await place("BTC/USDT", "buy", 1.5)
@@ -47,9 +48,13 @@ async def test_paper_market_buy_then_sell(tmp_path, factory):
     assert btc["avg_cost"] == pytest.approx(float((Decimal("150.4") + fee) / Decimal("1.5")))
 
     assert "error" in await place("BTC/USDT", "sell", 2)  # cannot sell more than held
+    r = await place("BTC/USDT", "sell", 1)  # bid 100 < avg cost ~100.37: below break-even
+    assert r["status"] == "pending" and "break-even" in r["reason"]
+    assert net(rt, True) == -(Decimal("150.4") + fee)
+    worlds["binance"].set_market("BTC/USDT", 110.0, 110.1)
     r = await place("BTC/USDT", "sell", 1)
-    assert r["status"] == "simulated" and r["data"]["order"]["cost"] == "100"
-    assert net(rt, True) == -(Decimal("150.4") + fee) + Decimal(100) - Decimal("0.1")
+    assert r["status"] == "simulated" and r["data"]["order"]["cost"] == "110"
+    assert net(rt, True) == -(Decimal("150.4") + fee) + Decimal(110) - Decimal("0.11")
     ex = await ctx_tool(ctx, "exposure")()
     assert ex["largest_risk_asset"] == "BTC" and 0 < ex["non_quote_exposure_pct"] < 100
 
@@ -57,7 +62,7 @@ async def test_paper_market_buy_then_sell(tmp_path, factory):
 async def test_paper_insufficient_funds_and_min_cost(tmp_path, factory):
     rt, ctx = rt_for(tmp_path, factory)
     place = ctx_tool(ctx, "place_order")
-    r = await place("BTC/USDT", "buy", 15)
+    r = await place("BTC/USDT", "buy", 15, force=True)  # past the entry check: test the funds check
     assert r["status"] == "failed" and "insufficient paper USDT" in r["error"]
     assert ledger(rt, True) == []
     assert "below the exchange minimum" in (await place("BTC/USDT", "buy", 0.01))["error"]
@@ -146,8 +151,15 @@ async def test_live_sell_requires_holding(tmp_path, factory, worlds, monkeypatch
     monkeypatch.setenv("MARKETS_BINANCE_SECRET", SECRET)
     rt, ctx = rt_for(tmp_path, factory, dry_run=False)
     assert "cannot sell" in (await ctx_tool(ctx, "place_order")("BTC/USDT", "sell", 1))["error"]
+    # 0.5 BTC were bought outside the module: unknown cost basis -> never sold blindly
     r = await ctx_tool(ctx, "place_order")("BTC/USDT", "sell", 0.5)
-    assert r["status"] == "executed"
+    assert "position_import" in r["error"] and worlds["binance"].created == []
+    imp = await ctx_tool(ctx, "position_import")("BTC/USDT", 0.5, 90, held_since="2026-01-01")
+    assert imp["status"] == "pending"  # the user's figures need the user's approval
+    assert (await rt.guard.approve(imp["approval_id"])).status == "executed"
+    assert "not tracked" in (await ctx_tool(ctx, "position_import")("BTC/USDT", 0.1, 90))["error"]
+    r = await ctx_tool(ctx, "place_order")("BTC/USDT", "sell", 0.5)
+    assert r["status"] == "executed", r
     assert net(rt, False) == Decimal("50") - Decimal("0.05")
 
 
