@@ -198,7 +198,7 @@ async def test_no_loss_sales(tmp_path):
         return Money(amount=Decimal(str(x)), currency="USD")
 
     rt, ctx = make_runtime_for_test(Seller(), tmp_path, mode="auto", dry_run=False)
-    rt.config.raw["money"]["min_profit_pct"] = 10
+    rt.config.raw["money"].update(min_profit_pct=10, loss_sales="approve")
     ok = await rt.guard.request("seller", "sell", {}, cost_basis=usd(100), proceeds=usd(111))
     assert ok.status == "executed"
     loss = await rt.guard.request("seller", "sell", {}, cost_basis=usd(100), proceeds=usd(105))
@@ -236,3 +236,19 @@ async def test_breakeven_after_holding(tmp_path):
     assert (await req("seller", "sell", {}, cost_basis=usd(100), proceeds=usd(100), held_since=fresh)).status == "denied"
     assert (await req("seller", "sell", {}, cost_basis=usd(100), proceeds=usd(100), held_since=old)).status == "executed"
     assert (await req("seller", "sell", {}, cost_basis=usd(100), proceeds=usd(99), held_since=old)).status == "denied"
+
+
+async def test_loss_sales_default_is_deny(tmp_path):
+    class Seller(Module):
+        name = "seller"
+
+        def setup(self, ctx):
+            @ctx.money_action("sell", kind=ActionKind.SALE)
+            async def sell(params):
+                return ActionResult()
+
+    rt, ctx = make_runtime_for_test(Seller(), tmp_path, mode="auto", dry_run=False)
+    assert rt.guard.loss_policy() == "deny" and ctx.breakeven_after_days() == 30
+    d = await rt.guard.request("seller", "sell", {}, cost_basis=Money(amount=10, currency="USD"),
+                               proceeds=Money(amount=9, currency="USD"))
+    assert d.status == "denied"

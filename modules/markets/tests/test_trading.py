@@ -49,7 +49,7 @@ async def test_paper_market_buy_then_sell(tmp_path, factory, worlds):
 
     assert "error" in await place("BTC/USDT", "sell", 2)  # cannot sell more than held
     r = await place("BTC/USDT", "sell", 1)  # bid 100 < avg cost ~100.37: below break-even
-    assert r["status"] == "pending" and "break-even" in r["reason"]
+    assert r["status"] in ("pending", "denied") and "break-even" in r["reason"]  # held, not sold
     assert net(rt, True) == -(Decimal("150.4") + fee)
     worlds["binance"].set_market("BTC/USDT", 110.0, 110.1)
     r = await place("BTC/USDT", "sell", 1)

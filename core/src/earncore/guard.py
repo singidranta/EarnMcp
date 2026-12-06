@@ -123,8 +123,9 @@ class Guard:
 
     # no-loss rule -------------------------------------------------------------
     def loss_policy(self) -> str:
-        """approve (default): a sale below break-even waits for the user in every mode; deny: never."""
-        return str(self.config.raw.get("money", {}).get("loss_sales", "approve"))
+        """deny (default): a sale below break-even is refused and the item is held;
+        approve: it waits for the user's approval in every mode."""
+        return str(self.config.raw.get("money", {}).get("loss_sales", "deny"))
 
     def min_profit_pct(self, module: str) -> Decimal:
         mod = self.config.module_raw(module).get("min_profit_pct")
@@ -133,7 +134,7 @@ class Guard:
 
     def breakeven_after_days(self, module: str) -> float | None:
         mod = self.config.module_raw(module).get("breakeven_after_days")
-        val = mod if mod is not None else self.config.raw.get("money", {}).get("breakeven_after_days")
+        val = mod if mod is not None else self.config.raw.get("money", {}).get("breakeven_after_days", 30)
         return None if val is None else float(val)
 
     def loss_check(self, ma: MoneyAction, cost_basis: Money | None, proceeds: Money | None,

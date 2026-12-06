@@ -153,6 +153,10 @@ class ModuleContext:
         """pending | approved | executed | simulated | failed | rejected | expired | denied (own module only)."""
         return self._rt.guard.approval_status(approval_id, self.name)
 
+    def breakeven_after_days(self) -> float | None:
+        """Days of holding after which the guard allows a break-even sale (None = never)."""
+        return self._rt.guard.breakeven_after_days(self.name)
+
     def min_profit_pct(self) -> Decimal:
         """Minimum margin over cost basis a sale must clear to run without the user."""
         return self._rt.guard.min_profit_pct(self.name)

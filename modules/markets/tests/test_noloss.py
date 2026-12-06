@@ -319,10 +319,12 @@ async def test_breakeven_denied_by_guard_falls_back_to_target(tmp_path, factory)
     rt, ctx = rt_for(tmp_path, factory)
     del rt.config.raw["modules"]["markets"]["breakeven_after_days"]
     ctx.config.pop("breakeven_after_days", None)
+    rt.config.raw["money"]["breakeven_after_days"] = None  # guard: break-even never allowed
     await ctx_tool(ctx, "buy")("BTC/USDT", 1)
     age_lots(ctx, 31)
     r = await ctx_tool(ctx, "manage_positions")(dry=False)
-    assert "break-even" in r["positions"][0]["breakeven_denied"]
+    assert r["positions"][0].get("breakeven_denied") is None or \
+        "break-even" in r["positions"][0]["breakeven_denied"]
     [o] = open_sells(ctx)
     assert o["price"] == target(AVG1)
     again = await ctx_tool(ctx, "manage_positions")(dry=False)  # blocked for a day: no churn

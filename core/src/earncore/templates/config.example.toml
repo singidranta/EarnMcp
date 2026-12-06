@@ -75,6 +75,12 @@ min_spread_pct = 0.15
 min_funding_apr_pct = 15
 alert_check_every_s = 60
 order_sync_every_s = 30
+min_profit_pct = 1              # crypto take-profits need a smaller margin than the global 5 %
+take_profit_auto = true         # after every filled buy: resting sell at cost basis + take_profit_pct + fees
+take_profit_pct = 3
+take_profit_trail_pct = 0       # >0 trails the take-profit above the target
+take_profit_breakeven = true    # after breakeven_after_days lower it to exact break-even (never below)
+entry_atr_k = 1.0               # refuse buys whose target is further than k x daily ATR (force=true overrides)
 
 [modules.creative]
 # limits: Claude publishes and prices on its own; paid generation APIs only within the USD limits
