@@ -686,6 +686,8 @@ class TelegramNftModule(Module):
                                + ("; they are marked over_limit and would not run on their own"
                                   if include_over_limit else
                                   "; pass include_over_limit=true to see them"))
+            if not shown and not res.get("note"):
+                res["note"] = self._why_no_deals(collection)
             return res
 
         @ctx.tool()
@@ -787,6 +789,19 @@ class TelegramNftModule(Module):
         res = await self.collect(ctx, None, wl["collections"])
         self.prices.prune(int(cfg.get("keep_days", 30)))
         return res
+
+    def _why_no_deals(self, collection: str | None) -> str:
+        """An empty scan must not read as "the market has no deals" when there is no data."""
+        last = self.watch.last_ts()
+        if last is None:
+            why = self.collect_state.get("skipped") or "the collector has not run yet"
+            return (f"no price snapshots yet, so nothing can be judged ({why}). "
+                    "This is NOT 'no deals on the market'. Fix the cause, then scan with refresh=true.")
+        age = int(time.time()) - last
+        return (f"no deal passes the filters in snapshots up to {age}s old"
+                + (f" for {collection}" if collection else "")
+                + "; a deal needs min_snapshots of history (refresh=true to collect now, "
+                  "allow_low_confidence=true to see unverified ones)")
 
     def _skip(self, why: str) -> dict[str, Any]:
         self.collect_state["skipped"] = why

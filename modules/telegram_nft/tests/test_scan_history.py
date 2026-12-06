@@ -89,3 +89,10 @@ async def test_volatile_floor_is_downgraded_and_fair_is_conservative(make_module
     d = run(store, allow_low_confidence=True)[0]
     assert d["confidence"] == "low" and "volatile" in d["why"]
     assert Decimal(d["fair_price"]) <= Decimal(1500)  # never above the next-cheapest listing now
+
+
+async def test_empty_scan_without_data_says_so(make_module, tmp_path):
+    rt, ctx = make_runtime_for_test(make_module(), tmp_path)
+    res = await ctx_tool(ctx, "scan_deals")()
+    assert res["deals"] == [] and "no price snapshots yet" in res["note"]
+    assert "NOT 'no deals" in res["note"]
