@@ -30,6 +30,8 @@ from earncore.models import ActionKind
 from earnmod_creative import meshtools
 from earnmod_creative.blender import Blender
 from earnmod_creative.catalog import Catalog, new_id, now
+from earnmod_creative.external import (GUMROAD_HINT, LISTING_STATUSES, research_from_listings,
+                                       sale_from_dict)
 from earnmod_creative.images import (ImageGenerator, OpenAIImageGenerator, check_sticker,
                                      to_telegram_sticker)
 from earnmod_creative.marketplaces import (MANUAL_GUIDES, Gumroad, ListingDraft, Marketplace,
@@ -386,6 +388,7 @@ class CreativeModule(Module):
                                          **cls.rules()}
                                      for n, cls in (("gumroad", Gumroad), ("sketchfab", Sketchfab))},
                 "marketplaces_manual": sorted(MANUAL_GUIDES),
+                **({} if self.market(ctx, "gumroad") else {"hint": GUMROAD_HINT}),
             }
 
         # ============================================================ tools: briefs
@@ -858,7 +861,8 @@ class CreativeModule(Module):
             if price:
                 price = f"{_dec(price, 'price'):f}"
             if not ctx.dry_run and self.market(ctx, marketplace) is None:
-                return {"error": f"{MARKET_SECRETS[marketplace]} is not set in .env"}
+                return {"error": f"{MARKET_SECRETS[marketplace]} is not set in .env",
+                        **({"hint": GUMROAD_HINT} if marketplace == "gumroad" else {})}
             fee = (cfg.get("listing_fee") or {}).get(marketplace)
             zip_path = build_zip(a, marketplace)
             res = await ctx.run_money_action(
@@ -897,7 +901,8 @@ class CreativeModule(Module):
                               note: str = "") -> dict[str, Any]:
             """Record a sale made outside an API (e.g. CGTrader, Telegram, direct): books
             `amount` (gross) as income and `fee` (platform cut) as a separate fee, so it
-            shows in earn_pnl. `ref` = order id (dedupes). Goes through the money guard."""
+            shows in earn_pnl. `ref` = order id: a (marketplace, ref) already recorded is not booked
+            again (status failed, "sale already recorded"). Goes through the money guard."""
             gross, f = _dec(amount, "amount"), _dec(fee or 0, "fee")
             if gross == 0:
                 return {"error": "amount must be > 0"}
@@ -914,11 +919,18 @@ class CreativeModule(Module):
         async def sync_once(marketplace: str, after: str = "") -> dict[str, Any]:
             m = self.market(ctx, marketplace)
             if m is None:
-                return {"error": f"{marketplace}: no API access"}
+                return {"error": f"{marketplace}: no API access",
+                        **({"hint": GUMROAD_HINT} if marketplace == "gumroad" else {})}
             if not m.supports_sales:
                 return {"error": f"{marketplace} has no sales API"}
             last = ctx.store.get(f"sales_sync:{marketplace}")
             sales = await m.list_sales(after or last)
+            out = await book_sales(marketplace, sales)
+            ctx.store.set(f"sales_sync:{marketplace}", datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+            return out
+
+        async def book_sales(marketplace: str, sales: list[Any]) -> dict[str, Any]:
+            """Book every new sale of a listing in the catalogue (dedup by marketplace+ref)."""
             booked, skipped, unmatched = [], 0, []
             for s in sales:
                 lst = cat.listing_by_external(marketplace, s.external_product_id)
@@ -938,7 +950,6 @@ class CreativeModule(Module):
                     summary=f"{marketplace} sale of '{s.product_name}' {s.gross} {s.currency} (fee {s.fee})")
                 booked.append({"ref": s.ref, "status": res["status"],
                                "approval_id": res.get("approval_id")})
-            ctx.store.set(f"sales_sync:{marketplace}", datetime.now(timezone.utc).strftime("%Y-%m-%d"))
             return {"marketplace": marketplace, "fetched": len(sales), "booked": booked,
                     "already_recorded": skipped, "not_from_this_module": unmatched}
 
@@ -969,7 +980,8 @@ class CreativeModule(Module):
         async def research_once(query: str, marketplace: str = "gumroad") -> dict[str, Any]:
             m = self.market(ctx, marketplace)
             if m is None:
-                return {"error": f"{MARKET_SECRETS.get(marketplace, marketplace)} is not set"}
+                return {"error": f"{MARKET_SECRETS.get(marketplace, marketplace)} is not set",
+                        **({"hint": GUMROAD_HINT} if marketplace == "gumroad" else {})}
             r = await m.research(query, currency)
             if r is None:
                 return {"error": f"{marketplace} has no research API"}
@@ -992,6 +1004,91 @@ class CreativeModule(Module):
                     return
                 for q in watch:
                     await research_once(q)
+
+        # ============================================================ tools: external
+        # Work done through another client tool (e.g. the Gumroad connector in Claude),
+        # reported back here so catalogue / ledger / P&L stay complete.
+        @ctx.tool()
+        async def register_listing(asset_id: str, marketplace: str, external_id: str,
+                                   url: str = "", price: str = "", currency: str = "",
+                                   status: str = "draft",
+                                   via: str = "gumroad_connector") -> dict[str, Any]:
+            """Record a listing that was created OUTSIDE this module (e.g. with the Gumroad
+            connector: create_draft_product / publish_product) so creative_listings,
+            creative_sync_sales / creative_record_sales and creative_pnl know it.
+            `external_id` = the marketplace product id (Gumroad: the id list_sales reports as
+            product_id), `price` in major units, `status` draft|live. Registering the same
+            marketplace+external_id again updates it (e.g. draft -> live after publish_product).
+
+            Not a money action, on purpose: it lists nothing and moves no money, it only
+            records state. The real listing is done by the connector, after the user's
+            confirmation there. No ledger entry is written; income is booked later
+            through the record_sale money action."""
+            a = need_asset(asset_id)
+            marketplace = marketplace.strip().lower()
+            if not marketplace or not external_id.strip():
+                return {"error": "marketplace and external_id are required"}
+            if status not in LISTING_STATUSES:
+                return {"error": f"status must be one of {list(LISTING_STATUSES)}"}
+            p = f"{_dec(price, 'price'):f}" if price else None
+            cur = (currency or module_currency).upper()
+            note = f"registered via {via}"
+            lst = cat.listing_by_external(marketplace, external_id)
+            if lst is not None and lst["asset_id"] != asset_id:
+                return {"error": f"{marketplace} {external_id} is already registered for "
+                                 f"asset {lst['asset_id']}"}
+            if lst is None:
+                lst = cat.add_listing(asset_id, marketplace, external_id, url or None, p, cur,
+                                      status, note)
+                created = True
+            else:
+                cat.update_listing(lst["id"], url=url or lst["url"], price=p or lst["price"],
+                                   currency=cur, status=status, note=note)
+                lst, created = cat.get_listing(lst["id"]), False
+            if status == "live":
+                cat.update_asset(asset_id, status="listed", price=lst["price"] or a["price"])
+            return {"created": created, "listing": lst}
+
+        @ctx.tool()
+        async def record_research(query: str, marketplace: str,
+                                  listings: list[dict[str, Any]],
+                                  total_results: int | None = None) -> dict[str, Any]:
+            """Store market research gathered elsewhere (e.g. the Gumroad connector's
+            search_products) through the same logic as creative_market_research: supply
+            (paid listings), price p25/p50/p75 and top examples; feeds opportunities().
+            `listings` = [{title, price (major units), currency, sales?, ratings?, url?}].
+            Only paid listings in the module currency are counted. `total_results` = the
+            total hit count if the search reports one (otherwise supply = listings given)."""
+            if not query.strip() or not marketplace.strip():
+                return {"error": "query and marketplace are required"}
+            r = research_from_listings(query, marketplace.strip().lower(), listings, currency,
+                                       total_results)
+            if r["price"]:
+                cat.add_research(r)
+                r["stored"] = True
+            else:
+                r["stored"] = False
+            return r
+
+        @ctx.tool()
+        async def record_sales(marketplace: str, sales: list[dict[str, Any]]) -> dict[str, Any]:
+            """Book sales seen elsewhere (e.g. the Gumroad connector's list_sales) as income,
+            like creative_sync_sales: each sale of a listing in the catalogue (match by
+            product_id = the listing's external_id) goes through the record_sale money
+            action, fee separately. Idempotent: a (marketplace, ref) already recorded is
+            skipped. `sales` = [{ref (sale id), product_id, amount, fee, currency, ts?,
+            product_name?, refunded?}] with amount/fee in major units (or amount_cents/
+            fee_cents in minor units). Refunded sales are ignored."""
+            marketplace = marketplace.strip().lower()
+            parsed, ignored = [], 0
+            for raw in sales:
+                s = sale_from_dict(raw, module_currency)
+                if s is None:
+                    ignored += 1
+                else:
+                    parsed.append(s)
+            out = await book_sales(marketplace, parsed)
+            return {**out, "fetched": len(sales), "ignored_refunded_or_zero": ignored}
 
     # ------------------------------------------------------------------ contract
     async def health(self, ctx: ModuleContext) -> dict[str, Any]:
