@@ -104,6 +104,11 @@ research_every_s = 21600
 max_supply = 50
 min_median_price = "5"
 sync_sales_every_s = 0
+# creative_import_asset: size limits for files brought in (Blender scripts, other tools)
+# import_max_mb = 200          # per file (default: max_download_mb)
+import_max_total_mb = 2000
+# creative_blender_build runs a Python script inside Blender: off unless you trust the scripts
+allow_blender_build = false
 
 [modules.services]
 mode = "manual"            # proposals/accepting jobs always ask anyway
