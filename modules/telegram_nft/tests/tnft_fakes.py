@@ -159,7 +159,7 @@ class World:
         if isinstance(req, functions.channels.JoinChannelRequest):
             return types.Updates([], [], [], 0, 0)
         if isinstance(req, functions.messages.RequestAppWebViewRequest):
-            return types.WebViewResultUrl(url="https://portals-market.com/#tgWebAppData=query_id%3DAAH%26user%3D%257B%2522id%2522%253A42%257D%26hash%3Dabc&tgWebAppVersion=8.0",
+            return types.WebViewResultUrl(url="https://portal-market.com/#tgWebAppData=query_id%3DAAH%26user%3D%257B%2522id%2522%253A42%257D%26hash%3Dabc&tgWebAppVersion=8.0",
                                           fullscreen=None, query_id=None)
         raise NotImplementedError(type(req).__name__)
 
@@ -299,7 +299,7 @@ class MarketHTTP:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         host, path = request.url.host, request.url.path
-        if host == "portals-market.com":
+        if host == "portal-market.com":
             if self.portals_401_once:
                 self.portals_401_once = False
                 return httpx.Response(401, json={"detail": "expired"})
@@ -310,6 +310,10 @@ class MarketHTTP:
                     data["results"] = [r for r in data["results"]
                                        if any(a["type"] == "model" and a["value"] == model for a in r["attributes"])]
                 return httpx.Response(200, json=data)
+            if path == "/api/collections":
+                return httpx.Response(200, json={"collections": [
+                    {"id": "pp-uuid", "name": "Plush Pepe", "short_name": "plushpepe"},
+                    {"id": "dc-uuid", "name": "Durov\u2019s Cap", "short_name": "durovscap"}]})
             if path == "/api/collections/floors":
                 return httpx.Response(200, json={"floorPrices": {"plushpepe": "2.9"}})
             if path == "/api/nfts" and request.method == "POST":
