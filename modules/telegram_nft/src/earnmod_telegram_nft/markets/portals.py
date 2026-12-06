@@ -1,4 +1,4 @@
-"""Portals (@portals Mini App, portals-market.com) - UNOFFICIAL, reverse-engineered API.
+"""Portals (@portals Mini App, portal-market.com) - UNOFFICIAL, reverse-engineered API.
 
 Endpoints and payloads follow the open-source clients `portalsmp` / `aportalsmp`
 (github.com/bleach-hub/portalsmp, MIT). Auth: `Authorization: tma <initData>` where initData
@@ -10,6 +10,11 @@ Verified operations: search listings, collection floors, buy, list for sale (als
 change the price), balance. NOT verified: unlisting (no public client implements it), so
 `cancel` raises MarketUnsupported. Portals sits behind Cloudflare; plain httpx may be blocked
 on some networks - then every call fails cleanly with a MarketError.
+
+Live-checked (unauthenticated, 2026-12): the host is portal-market.com (the old
+portals-market.com in upstream clients no longer resolves); `nfts/search` silently IGNORES
+`filter_by_collections` and needs `collection_ids=<uuid>` instead, so we resolve names via
+`collections` and also drop any row whose name is not the requested collection.
 """
 
 from __future__ import annotations
@@ -17,26 +22,36 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 from typing import Any, Awaitable, Callable
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
 import httpx
 
 from earncore import Money
 
-from earnmod_telegram_nft.markets.base import Listing, MarketAdapter, RateLimiter
+from earnmod_telegram_nft.markets.base import Listing, MarketAdapter, RateLimiter, norm_name
 from earnmod_telegram_nft.util import MarketError, MarketUnsupported, dec, fmt
 
-API_URL = "https://portals-market.com/api/"
+BASE_URL = "https://portal-market.com"  # the one place the host lives (config: portals_api_url)
+API_URL = BASE_URL + "/api/"
 BOT, APP = "portals", "market"
 HEADERS = {
     "Accept": "application/json, text/plain, */*",
-    "Origin": "https://portals-market.com",
-    "Referer": "https://portals-market.com/",
     "User-Agent": ("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
                    "Chrome/137.0 Mobile Safari/537.36"),
 }
 
+
+def headers_for(api_url: str) -> dict[str, str]:
+    u = urlsplit(api_url)
+    origin = f"{u.scheme}://{u.netloc}"
+    return {**HEADERS, "Origin": origin, "Referer": origin + "/"}
+
 AuthProvider = Callable[[], Awaitable[str]]  # returns raw initData
+
+
+class MarketUnreachable(MarketError):
+    """DNS / connect / TLS / timeout failure. earn_status shows only an exception's type for
+    wallets, so the name itself says what happened; the full reason is in health.market_errors."""
 
 
 def cap(text: str) -> str:
@@ -78,13 +93,17 @@ class PortalsMarket(MarketAdapter):
 
     def __init__(self, auth: AuthProvider | None, is_ready: Callable[[], bool],
                  transport: httpx.AsyncBaseTransport | None = None, min_interval: float = 1.0,
-                 drop_auth: Callable[[], None] | None = None):
+                 drop_auth: Callable[[], None] | None = None, api_url: str | None = None):
         self._auth = auth
         self._ready = is_ready
         self._drop_auth = drop_auth
-        self._http = httpx.AsyncClient(base_url=API_URL, headers=HEADERS, timeout=20,
+        api_url = (api_url or API_URL).rstrip("/") + "/"
+        self.host = urlsplit(api_url).netloc
+        self._http = httpx.AsyncClient(base_url=api_url, headers=headers_for(api_url), timeout=20,
                                        transport=transport)
         self._rl = RateLimiter(min_interval)
+        self._coll_ids: dict[str, str] = {}  # norm_name(collection) -> Portals collection uuid
+        self.last_error: str | None = None
 
     async def available(self) -> tuple[bool, str]:
         if self._auth is None or not self._ready():
@@ -99,7 +118,12 @@ class PortalsMarket(MarketAdapter):
         for attempt in range(2):
             await self._rl.wait()
             headers = {"Authorization": f"tma {await self._auth()}"}
-            r = await self._http.request(method, path, headers=headers, **kw)
+            try:
+                r = await self._http.request(method, path, headers=headers, **kw)
+            except httpx.TransportError as e:  # DNS, refused, TLS, timeout
+                self.last_error = f"cannot reach {self.host}: {type(e).__name__}: {e}".rstrip(": ")
+                raise MarketUnreachable(f"portals: {self.last_error}") from e
+            self.last_error = None
             if r.status_code in (401, 403) and attempt == 0 and self._drop_auth:
                 self._drop_auth()  # initData expired: request a fresh one once
                 continue
@@ -114,15 +138,28 @@ class PortalsMarket(MarketAdapter):
                 raise MarketError("portals answered non-JSON (Cloudflare challenge?)") from e
         raise MarketError("portals: auth rejected")
 
+    async def collection_id(self, collection: str) -> str:
+        key = norm_name(collection)
+        if key not in self._coll_ids:
+            data = await self._req("GET", "collections?limit=500")
+            for c in (data or {}).get("collections") or []:
+                for name in (c.get("name"), c.get("short_name")):
+                    if name and c.get("id"):
+                        self._coll_ids[norm_name(name)] = str(c["id"])
+        if key not in self._coll_ids:
+            raise MarketError(f"portals: unknown collection {collection!r}")
+        return self._coll_ids[key]
+
     async def list_listings(self, collection: str, model: str | None = None,
                             backdrop: str | None = None, symbol: str | None = None,
                             limit: int = 20, max_price: Decimal | None = None) -> list[Listing]:
         out: list[Listing] = []
         offset = 0
+        cid = await self.collection_id(collection)
         while len(out) < limit:
             page = min(20, limit - len(out))
             q = f"nfts/search?offset={offset}&limit={page}&sort_by=price+asc&status=listed"
-            q += f"&filter_by_collections={quote_plus(cap(collection))}"
+            q += f"&collection_ids={quote_plus(cid)}"
             for key, v in (("models", model), ("backdrops", backdrop), ("symbols", symbol)):
                 if v:
                     q += f"&filter_by_{key}={quote_plus(cap(v))}"
@@ -130,7 +167,9 @@ class PortalsMarket(MarketAdapter):
                 q += f"&min_price=0&max_price={fmt(max_price)}"
             data = await self._req("GET", q)
             rows = (data or {}).get("results") or []
-            out += [parse_nft(r) for r in rows if r.get("price") not in (None, "")]
+            # never return another collection's gift, even if the API ignores the filter
+            out += [parse_nft(r) for r in rows if r.get("price") not in (None, "")
+                    and norm_name(r.get("name") or "") == norm_name(collection)]
             if len(rows) < page:
                 break
             offset += page
@@ -173,6 +212,13 @@ class PortalsMarket(MarketAdapter):
         if not isinstance(data, dict) or data.get("balance") is None:
             return []
         return [Money(amount=dec(data["balance"]), currency="TON")]
+
+    async def status(self) -> dict[str, Any]:
+        d = await super().status()
+        d["host"] = self.host
+        if self.last_error:
+            d["last_error"] = self.last_error
+        return d
 
     async def close(self) -> None:
         await self._http.aclose()

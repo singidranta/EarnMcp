@@ -100,7 +100,8 @@ class TelegramNftModule(Module):
                 lambda: acc.webapp_init_data(PORTALS_BOT, PORTALS_APP),
                 lambda: acc.logged_in, transport=self._transport,
                 drop_auth=lambda: acc.drop_webapp_cache(PORTALS_BOT),
-                min_interval=interval("portals_min_interval_s", 1.0)),
+                min_interval=interval("portals_min_interval_s", 1.0),
+                api_url=cfg.get("portals_api_url") or None),
             "getgems": GetgemsMarket(self.gg, ton, cfg.get("getgems_collections") or {},
                                      max_pages=int(cfg.get("getgems_max_pages", 3)), gas_allowance=gas),
             "tonnel": tonnel(), "mrkt": mrkt(),
@@ -817,6 +818,9 @@ class TelegramNftModule(Module):
             "ton_wallet_configured": ton_ok,
             "getgems_api_key": self.gg.configured(),
             "markets_enabled": self.enabled,
+            # wallet errors in earn_status show only the exception type; the reason is here
+            "market_errors": {n: mask(e) for n in self.enabled
+                              if (e := getattr(self.markets[n], "last_error", None))},
             "collector": {**self.collect_state,
                           "watch_collections": ctx.config.get("watch_collections") or []},
         }

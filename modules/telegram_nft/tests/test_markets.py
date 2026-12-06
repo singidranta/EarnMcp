@@ -24,7 +24,7 @@ async def test_portals_listings_auth_and_refresh(make_module, world, http, tmp_p
     assert res[0]["slug"] == "PlushPepe-1" and res[0]["key"] == "plushpepe-1" and res[0]["currency"] == "TON"
     req = http.requests[-1]
     assert req.headers["Authorization"] == "tma query_id=AAH&user=%7B%22id%22%3A42%7D&hash=abc"
-    assert "filter_by_collections=Plush+Pepe" in str(req.url) and "filter_by_models=Cozy" in str(req.url)
+    assert "collection_ids=pp-uuid" in str(req.url) and "filter_by_models=Cozy" in str(req.url)
     webviews = lambda: sum(type(c).__name__ == "RequestAppWebViewRequest" for c in world.calls)  # noqa: E731
     assert webviews() == 1
     http.portals_401_once = True  # expired initData -> fetch a fresh one and retry once
