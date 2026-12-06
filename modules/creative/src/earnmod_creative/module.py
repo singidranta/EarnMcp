@@ -14,8 +14,12 @@ Money actions (only ever run through ctx.run_money_action):
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
+import shutil
+import stat
 import zipfile
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -27,7 +31,7 @@ from PIL import Image, ImageDraw
 
 from earncore import ActionResult, LedgerEntry, Module, ModuleContext, Money, Opportunity
 from earncore.models import ActionKind
-from earnmod_creative import meshtools
+from earnmod_creative import importer, meshtools
 from earnmod_creative.blender import Blender
 from earnmod_creative.catalog import Catalog, new_id, now
 from earnmod_creative.external import (GUMROAD_HINT, LISTING_STATUSES, research_from_listings,
@@ -140,7 +144,7 @@ class CreativeModule(Module):
                    if Path(f).suffix.lstrip(".").lower() in meshtools.MODEL_EXTS]
             return [p for p in out if p.exists()]
 
-        def primary_model(a: dict[str, Any], prefer: tuple[str, ...] = ("glb", "gltf", "obj", "fbx", "stl", "ply")) -> Path:
+        def primary_model(a: dict[str, Any], prefer: tuple[str, ...] = ("glb", "gltf", "obj", "fbx", "stl", "ply", "blend", "usdz", "usd", "usdc")) -> Path:
             files = model_files(a)
             for ext in prefer:
                 for p in files:
@@ -704,6 +708,178 @@ class CreativeModule(Module):
             return {"asset_id": asset_id, "renderer": "blender" if use_blender else "builtin",
                     "previews": [cat.rel(asset_id, p) for p in paths]}
 
+        # ============================================================ tools: import
+        def _ingest(a_kind: str, title: str, brief_id: str, meta: dict[str, Any], ai: bool,
+                    items: list[tuple[Path, str]]) -> tuple[str, list[Path]]:
+            asset = cat.create_asset(a_kind, title.strip(), brief_id or None, meta,
+                                     status="importing", ai_generated=ai)
+            try:
+                copied = importer.copy_into(items, cat.asset_dir(asset["id"]))
+            except Exception:
+                cat.update_asset(asset["id"], status="failed")
+                raise
+            previews = [p for p in copied if p.suffix.lower() in IMAGE_EXTS] if a_kind == "image" else []
+            cat.add_files(asset["id"], files=copied, previews=previews)
+            return asset["id"], copied
+
+        async def _finish_import(aid: str, copied: list[Path], inspect: bool,
+                                 convert: bool) -> dict[str, Any]:
+            a = need_asset(aid)
+            out: dict[str, Any] = {"asset_id": aid, "kind": a["kind"],
+                                   "ai_generated": bool(a["ai_generated"])}
+            warnings: list[str] = []
+            if a["kind"] == "model3d":
+                models = [p for p in copied if p.suffix.lower() in importer.MODEL_EXTS]
+                if not models:
+                    cat.update_asset(aid, status="failed")
+                    return {**out, "status": "failed", "error": "no model file among the imported files"}
+                readable = [p for p in models if p.suffix.lstrip(".").lower() in meshtools.TRIMESH_IN]
+                if not readable and convert:
+                    src = importer.main_model(models)
+                    if blender.available():  # e.g. .blend/.fbx only: make a glb for the pipeline
+                        rep = await blender.process(src, cat.asset_dir(aid) / "blender", ["glb"],
+                                                    cleanup=False, recenter=False)
+                        glb = (rep.get("outputs") or {}).get("glb")
+                        if rep.get("ok") and glb and Path(glb).exists():
+                            cat.add_files(aid, files=[Path(glb)])
+                        else:
+                            warnings.append("Blender glb conversion failed: "
+                                            f"{rep.get('error') or rep.get('errors')}")
+                    else:
+                        warnings.append(f"only a {src.suffix} model: install Blender (or also import "
+                                        "a .glb) for inspect / convert / built-in previews")
+                main = primary_model(need_asset(aid))
+                out["main_file"] = cat.rel(aid, main)
+                if inspect and main.suffix.lstrip(".").lower() in meshtools.TRIMESH_IN:
+                    try:
+                        out["stats"] = meshtools.inspect(main)
+                    except Exception as e:  # noqa: BLE001
+                        warnings.append(f"inspect failed: {e}")
+            else:
+                imgs = image_files(a)
+                if not imgs:
+                    cat.update_asset(aid, status="failed")
+                    return {**out, "status": "failed",
+                            "error": f"no {'/'.join(sorted(IMAGE_EXTS))} image among the imported files"}
+                out["main_file"] = cat.rel(aid, imgs[0])
+                if inspect:
+                    sizes = {}
+                    for p in imgs[:50]:
+                        try:
+                            with Image.open(p) as im:
+                                sizes[cat.rel(aid, p)] = [im.width, im.height]
+                        except Exception as e:  # noqa: BLE001
+                            warnings.append(f"{p.name}: not a readable image ({e})")
+                    out["stats"] = {"images": len(imgs), "sizes": sizes}
+            src_meta = {**(need_asset(aid)["source"] or {}), "main_file": out["main_file"]}
+            cat.update_asset(aid, status="ready", source=src_meta)
+            a = need_asset(aid)
+            out.update(status="ready", files=a["files"], previews=a["previews"],
+                       folder=str(cat.asset_dir(aid)),
+                       next=("creative_render_previews -> creative_listing_template -> "
+                             "creative_set_listing_copy -> creative_export_zip / creative_publish"
+                             if a["kind"] == "model3d" else
+                             "creative_listing_template -> creative_set_listing_copy -> "
+                             "creative_export_zip / creative_publish / creative_make_sticker_pack"))
+            if warnings:
+                out["warnings"] = warnings
+            return out
+
+        def _import_limits() -> tuple[int, int]:
+            per_file = int(cfg.get("import_max_mb", cfg.get("max_download_mb", 500))) * 2**20
+            total = int(cfg.get("import_max_total_mb", 2000)) * 2**20
+            return per_file, total
+
+        @ctx.tool()
+        async def import_asset(paths: list[str], kind: str, title: str, brief_id: str = "",
+                               source: str = "manual", notes: str = "", license: str = "",
+                               ai_generated: bool | None = None, inspect: bool = True,
+                               convert: bool = True) -> dict[str, Any]:
+            """Bring files made OUTSIDE this module (your own Blender script, another AI tool
+            such as ElevenLabs, hand work) into the catalogue so every asset tool works on
+            them: inspect_model, blender_process, convert_model, render_previews,
+            listing_template, set_listing_copy, export_zip, publish, make_sticker_pack. Free.
+            `paths`: absolute paths of files and/or folders (folders keep their layout, e.g.
+            .gltf + textures/; hidden files and symlinks inside are skipped, symlinked paths
+            refused; size limits `import_max_mb` per file / `import_max_total_mb`).
+            `kind`: 3d | image. 3D needs a model file (glb, gltf, blend, fbx, obj, usdz, stl,
+            ply...); main model = glb > gltf > obj > fbx > stl > ply > blend; with only
+            .blend/.fbx and Blender installed a glb is made for the pipeline (`convert`).
+            `source`: manual | blender_script | procedural (NOT AI-generated) or elevenlabs |
+            meshy | tripo | openai | midjourney... (AI). `ai_generated` overrides and is
+            required for other sources: AI work gets the AI disclosure + marketplace AI tags,
+            hand/procedural work must not. `license`: text put in the zip README.
+            Returns asset_id, main_file, files and (if `inspect`) model stats / image sizes."""
+            try:
+                a_kind = importer.normalize_kind(kind)
+                ai = importer.infer_ai(source, ai_generated)
+                if not title.strip():
+                    raise importer.ImportError_("title is required")
+                if brief_id and cat.get_brief(brief_id) is None:
+                    raise importer.ImportError_(f"no brief {brief_id}")
+                items = importer.collect(paths, a_kind, *_import_limits())
+                meta = {"provider": source.strip().lower() or "manual", "imported": True,
+                        "ai_generated": ai, "origin": [str(p) for p in paths], "notes": notes,
+                        "license": license or None, "imported_at": now()}
+                aid, copied = _ingest(a_kind, title, brief_id, meta, ai, items)
+            except (importer.ImportError_, OSError) as e:
+                return {"error": str(e)}
+            return await _finish_import(aid, copied, inspect, convert)
+
+        @ctx.tool()
+        async def blender_build(script_path: str, title: str, brief_id: str = "",
+                                notes: str = "", license: str = "", ai_generated: bool = False,
+                                inspect: bool = True) -> dict[str, Any]:
+            """Run a Blender Python build script you wrote (procedural modelling) headless
+            and import its output as a 3D asset (like creative_import_asset with
+            source=blender_script, not AI-generated unless `ai_generated`). Runs
+            `blender -b --factory-startup --python <script> -- <out_dir>`: the script must
+            save its results (.glb preferred, plus .blend/.fbx/textures if wanted) into
+            out_dir = sys.argv[-1]. A copy of the script is kept in the asset's
+            provenance/ folder (not shipped to buyers). Needs Blender and config
+            `allow_blender_build = true` (it executes arbitrary code). Free (local)."""
+            if not cfg.get("allow_blender_build", False):
+                return {"error": "disabled: set [modules.creative].allow_blender_build = true "
+                                 "(runs arbitrary Python inside Blender), or run Blender yourself "
+                                 "and use creative_import_asset"}
+            if not blender.available():
+                return {"available": False, "error": "Blender not found: install it or set blender_path"}
+            if not title.strip():
+                return {"error": "title is required"}
+            if brief_id and cat.get_brief(brief_id) is None:
+                return {"error": f"no brief {brief_id}"}
+            script = Path(os.path.expanduser(script_path))
+            if not script.is_absolute() or script.suffix.lower() != ".py":
+                return {"error": "script_path must be an absolute path to a .py file"}
+            try:
+                if not stat.S_ISREG(script.lstat().st_mode):
+                    return {"error": f"{script}: not a regular file (symlinks are refused)"}
+                code = script.read_bytes()
+            except OSError as e:
+                return {"error": str(e)}
+            build_dir = ctx.data_dir / "builds" / new_id("bld")
+            out_dir = build_dir / "out"
+            out_dir.mkdir(parents=True)
+            (build_dir / "build_script.py").write_bytes(code)
+            rc, log = await blender.run_script(build_dir / "build_script.py", out_dir)
+            if rc != 0:
+                return {"error": f"blender exited {rc}", "log_tail": log[-1500:],
+                        "build_dir": str(build_dir)}
+            meta = {"provider": "blender_script", "imported": True, "ai_generated": ai_generated,
+                    "script": script.name, "script_sha256": hashlib.sha256(code).hexdigest(),
+                    "notes": notes, "license": license or None, "imported_at": now()}
+            try:
+                items = importer.collect([str(out_dir)], "model3d", *_import_limits())
+                aid, copied = _ingest("model3d", title, brief_id, meta, ai_generated, items)
+            except (importer.ImportError_, OSError) as e:
+                return {"error": f"build produced nothing importable: {e}", "log_tail": log[-1500:],
+                        "build_dir": str(build_dir)}
+            prov = cat.asset_dir(aid) / "provenance"
+            prov.mkdir(exist_ok=True)
+            (prov / script.name).write_bytes(code)  # kept with the asset, not in its files/zip
+            shutil.rmtree(build_dir, ignore_errors=True)
+            return await _finish_import(aid, copied, inspect, True)
+
         # ============================================================ tools: catalogue
         @ctx.tool()
         async def list_assets(kind: str = "", status: str = "", brief_id: str = "",
@@ -757,7 +933,11 @@ class CreativeModule(Module):
                                    "use cases, license summary. The AI disclosure line is appended automatically.",
                     "tags": f"<= {rules.get('tags_max', 20)} lowercase search terms buyers use",
                     "price": f"decimal in {a['currency']}"},
-                "ai_disclosure": {"text": disclosure, "required_tags": rules.get("required_ai_tags", [])},
+                "ai_disclosure": ({"ai_generated": True, "text": disclosure,
+                                   "required_tags": rules.get("required_ai_tags", [])}
+                                  if a["ai_generated"] else
+                                  {"ai_generated": False, "text": None, "required_tags": [],
+                                   "note": "not AI-generated: do not add AI tags or disclosure"}),
                 "price_comps": comps,
             }
 
@@ -801,8 +981,9 @@ class CreativeModule(Module):
                       "Files: " + ", ".join(sorted({Path(f).name for f in a["files"]}))]
             if a["ai_generated"]:
                 readme += ["", disclosure]
-            if cfg.get("license_text"):
-                readme += ["", "License:", str(cfg["license_text"])]
+            lic = (a["source"] or {}).get("license") or cfg.get("license_text")
+            if lic:
+                readme += ["", "License:", str(lic)]
             with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
                 for rel in a["files"]:
                     p = folder / rel

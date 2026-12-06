@@ -18,6 +18,8 @@ poller downloads results → `inspect_model` / `blender_process` / `convert_mode
 | `jobs`, `poll_jobs` | job status; download finished tasks into `data/creative/assets/<id>/` | – |
 | `generate_image` | OpenAI Images API (or any OpenAI-compatible endpoint) | **FEE** `generate_image` |
 | `make_sticker_pack` | Telegram static sticker spec: one side 512 px, PNG/WEBP ≤ 512 KB | – |
+| `import_asset` | files/folders made outside (Blender script, ElevenLabs, hand work) → 3D/image asset with provenance + AI flag | – |
+| `blender_build` | run your Blender build script headless, import its output (opt-in `allow_blender_build`) | – |
 | `inspect_model` | poly count, bounds, watertight, textured (trimesh, no Blender) | – |
 | `convert_model` | glb/gltf/obj/stl/ply/off via trimesh; fbx/usdz/blend via Blender | – |
 | `blender_process` | headless Blender: cleanup, decimate, recenter, scale, multi-format export | – |
@@ -84,6 +86,17 @@ AI disclosure: AI-generated assets always get the `ai_disclosure` sentence in th
 README, the `ai-generated` tag, and the platform's own AI tag where we know it (Sketchfab
 `createdwithai`). On manual platforms tick their "made with AI" flag; some platforms restrict
 AI-generated assets — check their current policy before uploading.
+Imported assets carry their own flag (`import_asset` `source`/`ai_generated`): hand-made and
+procedural (code-built) models get no AI disclosure or AI tags; AI imports (ElevenLabs, Meshy...) do.
+
+## Importing outside work
+`import_asset` copies files/folders made elsewhere (own Blender script, another AI tool, hand
+work) into `data/creative/assets/<id>/` with provenance (`source`, `ai_generated`, origin, license,
+notes) and status `ready`, so the whole pipeline works on them. Only regular files with model /
+texture / image / doc extensions are taken; symlinks are never followed; size limits apply. With
+only `.blend`/`.fbx` and Blender installed a `blender/model.glb` is made for inspect/previews.
+`blender_build` (opt-in) runs your build script headless (`-- <out_dir>`, write results there) and
+imports the output; the script is kept in the asset's `provenance/` folder.
 
 ## Opportunities
 `opportunities()` only uses real Gumroad comps (from `market_research` or the `watch_queries`
@@ -97,7 +110,9 @@ source, so `expected_profit` stays empty instead of an invented number. No data 
 `image_model`, `image_base_url`, `blender_path`, `blender_timeout_s` (900), `poll_every_s` (20),
 `max_download_mb` (500), `listing_fee` ({}), `ai_disclosure`, `license_text`, `watch_queries` ([]),
 `research_every_s` (21600), `max_supply` (50), `min_median_price` ("5"),
-`sync_sales_every_s` (0 = off; in manual mode each new sale is an approval).
+`sync_sales_every_s` (0 = off; in manual mode each new sale is an approval),
+`import_max_mb` (= `max_download_mb`, per file), `import_max_total_mb` (2000),
+`allow_blender_build` (false: `blender_build` runs arbitrary Python inside Blender).
 
 ## Risks / limits
 - Generation cost is booked as the configured **estimate** (providers bill credits); Meshy's

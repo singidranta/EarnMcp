@@ -53,6 +53,8 @@ def import_any(path):
         _op("wm.ply_import", "import_mesh.ply")(filepath=path)
     elif ext in (".usd", ".usdz", ".usdc", ".usda"):
         bpy.ops.wm.usd_import(filepath=path)
+    elif ext == ".blend":
+        bpy.ops.wm.open_mainfile(filepath=path)
     else:
         raise RuntimeError(f"unsupported input {ext}")
     return [o for o in bpy.context.scene.objects if o.type == "MESH"]
