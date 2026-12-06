@@ -19,8 +19,8 @@ GUMROAD_HINT = (
     "use it: creative_export_zip -> create_draft_product + add_file + add_cover -> confirm "
     "with the user -> publish_product -> creative_register_listing; research via "
     "search_products -> creative_record_research; sales via list_sales -> "
-    "creative_record_sales. Otherwise set the token in ~/.earnmcp/.env and restart the MCP "
-    "server.")
+    "creative_record_sales. Otherwise set the token in ~/.earnmcp/.env (picked up live, no restart "
+    "needed).")
 
 LISTING_STATUSES = ("draft", "live")
 
