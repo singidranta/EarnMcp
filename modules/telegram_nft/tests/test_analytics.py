@@ -56,7 +56,7 @@ async def test_history_and_opportunities(make_module, tmp_path):
     seed(ctx.module.prices)
     hist = await ctx_tool(ctx, "price_history")(collection="plush pepe", model="Cozy", hours=2)
     assert [h["floor"] for h in hist] == ["1400", "1000"] and hist[-1]["listings_seen"] == 3
-    deals = await ctx_tool(ctx, "scan_deals")(min_discount_pct=15)
+    deals = (await ctx_tool(ctx, "scan_deals")(min_discount_pct=15))["deals"]
     assert deals[0]["tool"] == "telegram_nft_buy_gift"
     assert deals[0]["params"] == {"slug": "PlushPepe-1", "currency": "STARS", "max_price": "1000"}
     ops = await ctx.module.opportunities(ctx)
