@@ -2,7 +2,9 @@
 description of the top tasks and judges fit itself.
 
 Components (max points): budget 35, skills 35, competition 15, freshness 10, deadline 5.
-Tasks that hit a `block_keywords` entry (fake reviews, spam, ...) are blocked with score 0.
+Tasks that hit a `block_keywords` entry (fake reviews, spam, ...) are blocked with score 0,
+and so are bot traps: "bounties" set up to catch AI agents (labels like "Bot-Score",
+"Sybil", repos named *bot-trap*) or descriptions with hidden text aimed at the model.
 """
 
 from __future__ import annotations
@@ -34,6 +36,41 @@ DEFAULT_BLOCK = ["fake review", "write reviews", "positive reviews", "отзыв
                  "накрутк", "upvote", "buy followers", "likes and followers", "take my exam",
                  "take my online class", "do my homework", "captcha solving",
                  "account verification"]
+
+# Bounties that exist to catch/benchmark AI agents. Matched on the raw title, description,
+# labels and repo; never worth working on (micro "prizes", PRs closed, account flagged).
+TRAP_PATTERNS = [r"bot[\s_-]?trap", r"bot[\s_-]?score", r"bot[\s_-]?tier", r"sybil",
+                 r"confirmed[\s_-]?ai", r"ai\s+benchmark\s+arena", r"honey[\s_-]?pot",
+                 r"agent[\s_-]?trap", r"mandatory\s+comprehension\s+check"]
+# CSS that hides text from people but not from a model reading the raw markdown/HTML.
+HIDDEN_STYLE = (r"opacity\s*:\s*0(?:\.0+)?\s*(?:;|\"|')|font-size\s*:\s*[01](?:\.\d+)?px|"
+                r"display\s*:\s*none|visibility\s*:\s*hidden|left\s*:\s*-\d{3,}px|"
+                r"color\s*:\s*(?:white|#fff(?:fff)?|transparent)\b")
+_HIDDEN_EL = re.compile(r"<(\w+)[^>]*style\s*=\s*[\"'][^\"']*(?:" + HIDDEN_STYLE + r")[^>]*>.*?</\1\s*>",
+                        re.I | re.S)
+_COMMENT = re.compile(r"<!--.*?(?:-->|$)", re.S)
+
+
+def trap_reason(task: Task) -> str | None:
+    """Why this task looks like a trap for AI agents (None if it does not)."""
+    raw = " ".join([task.title, task.description, " ".join(task.skills),
+                    str((task.extra or {}).get("repo", "")),
+                    " ".join(str(x) for x in (task.extra or {}).get("labels", []) or [])]).lower()
+    for pat in TRAP_PATTERNS:
+        m = re.search(pat, raw)
+        if m:
+            return f"bot trap: '{m.group(0)}'"
+    if re.search(HIDDEN_STYLE, task.description, re.I):
+        return "hidden text in the description (aimed at AI agents)"
+    return None
+
+
+def clean_description(text: str) -> str:
+    """The description as a person sees it: hidden elements and HTML comments removed,
+    so text aimed only at the model never reaches it."""
+    text = _HIDDEN_EL.sub("", text)
+    text = _COMMENT.sub("", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 @dataclass
@@ -109,6 +146,7 @@ def score_task(task: Task, cfg: ScoringConfig, now: datetime | None = None) -> d
 
     blocked_hits = _kw_hits(cfg.block, text)
     blocked = f"blocked keywords: {', '.join(blocked_hits)}" if blocked_hits else None
+    blocked = blocked or trap_reason(task)
 
     usd = budget_usd(task, cfg)
     if task.budget is None:
@@ -161,6 +199,7 @@ def score_task(task: Task, cfg: ScoringConfig, now: datetime | None = None) -> d
 
     total = 0.0 if blocked else round(sum(parts.values()), 1)
     return {"score": total, "blocked": blocked, "parts": parts, "budget_usd": usd,
+            "below_min_budget": usd is not None and usd < cfg.min_budget_usd,
             "skills_matched": skill_hits, "avoid_matched": avoid_hits,
             "hours_left": round(hours_left, 1) if hours_left is not None else None, "notes": notes}
 
