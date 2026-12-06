@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from earncore.config import DEFAULT_HOME, find_home, template_text
-from earncore.secrets import install_log_masking
+from earncore.secrets import install_log_masking, refresh_dotenv
 
 REPO = "git+https://github.com/singidranta/EarnMcp"
 MODULES = {
@@ -215,6 +215,7 @@ async def telegram_login(rt) -> bool:
 
 
 async def doctor(rt) -> int:
+    refresh_dotenv(force=True)  # show keys as they are in .env right now
     st = await rt.status()
     env = {g["module"]: g for g in parse_env_template(template_text("env.example"))}
     print(f"config: {rt.config.root / 'config.toml'}"
@@ -355,7 +356,8 @@ def init(args: argparse.Namespace) -> int:
     asyncio.run(_with_runtime(doctor, start=False))
     print("\nDone. Open Claude Code and say «зарабатывай» (or run /mcp__earnmcp__earn).\n"
           "Everything runs as a DRY RUN until you set  [money] dry_run = false  in "
-          f"{cfg_path}.\nChange keys or modules any time: earnmcp init")
+          f"{cfg_path}.\nChange keys or modules any time: earnmcp init "
+          "(new keys in .env are picked up live, no restart needed)")
     return 0
 
 

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from earncore.models import Mode
+from earncore.secrets import load_dotenv as _load_dotenv
 
 DEFAULT_HOME = Path("~/.earnmcp").expanduser()
 
@@ -39,15 +40,10 @@ def find_home() -> Path:
 
 
 def load_dotenv(path: Path) -> None:
-    """Minimal .env loader; never overrides variables already set."""
-    if not path.exists():
-        return
-    for line in path.read_text().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        os.environ.setdefault(k.strip(), v.strip().strip("'\""))
+    """Minimal .env loader; never overrides real environment variables.
+
+    The file stays watched: edits are picked up live by get_secret (see earncore.secrets)."""
+    _load_dotenv(path)
 
 
 @dataclass
