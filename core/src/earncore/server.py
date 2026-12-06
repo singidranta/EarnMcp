@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import functools
+import inspect
+import logging
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Callable
+
+from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp.server.mcpserver import MCPServer
 
 from earncore.config import Config, load_config
 from earncore.models import Mode, Opportunity, rank_value
 from earncore.runtime import Runtime
+from earncore.secrets import mask
+
+log = logging.getLogger("earnmcp.server")
 
 INSTRUCTIONS = """EarnMcp: tools for making money across several modules (tools are prefixed by module).
 Every action that spends or moves money goes through a guard: it may run, be simulated (dry run),
@@ -32,8 +40,51 @@ def build_server(rt: Runtime) -> MCPServer:
     register_core_tools(server, rt)
     for ctx in rt.modules.values():
         for t in ctx.tools:
-            server.add_tool(t.fn, name=t.name, description=t.description)
+            server.add_tool(readable_errors(t.fn, t.name), name=t.name, description=t.description)
     return server
+
+
+def compact_status(st: dict[str, Any]) -> dict[str, Any]:
+    """earn_status without what Claude already has (tool lists) or does not need (healthy
+    jobs, empty wallets): the full status is ~5 KB of tokens on every session start."""
+    out = dict(st)
+    mods = {}
+    for name, m in (st.get("modules") or {}).items():
+        m = dict(m)
+        m["tools"] = len(m.get("tools") or [])
+        m.pop("money_actions", None)
+        m["wallets"] = [w for w in m.get("wallets") or [] if w.get("balances")]
+        mods[name] = m
+    out["modules"] = mods
+    jobs = st.get("jobs") or []
+    out["jobs"] = {"count": len(jobs),
+                   "failing": [{"name": j["name"], "last_error": j["last_error"]}
+                               for j in jobs if j.get("last_error")]}
+    return out
+
+
+def readable_errors(fn: Callable[..., Any], name: str) -> Callable[..., Any]:
+    """Let Claude see WHY a module tool failed.
+
+    The MCP SDK hides the text of any exception that is not a ToolError: the model only
+    gets "Error executing tool <name>" and cannot tell a blocked host from a missing key
+    or a bug, so it guesses or retries. Re-raise as ToolError with the exception type and
+    message, secrets masked. The tool's signature (and so its schema) is unchanged."""
+    if not inspect.iscoroutinefunction(fn):
+        return fn
+
+    @functools.wraps(fn)
+    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return await fn(*args, **kwargs)
+        except ToolError:
+            raise
+        except Exception as e:  # noqa: BLE001 - reported to the model, logged here
+            log.warning("tool %s failed: %s", name, mask(f"{type(e).__name__}: {e}"))
+            msg = mask(str(e).strip())[:800] or "(no message)"
+            raise ToolError(f"{type(e).__name__}: {msg}") from e
+
+    return wrapper
 
 
 EARN_PROMPT = """You are running EarnMcp: your job in this session is to make real, net-positive money
@@ -71,9 +122,12 @@ def register_core_tools(server: MCPServer, rt: Runtime) -> None:
     allow_tool_approval = bool(rt.config.raw.get("money", {}).get("allow_tool_approval", False))
 
     @server.tool()
-    async def earn_status() -> dict[str, Any]:
-        """Modules, their mode/dry-run/limits/health/wallet balances, kill-switch, jobs, failures."""
-        return await rt.status()
+    async def earn_status(verbose: bool = False) -> dict[str, Any]:
+        """Modules, their mode/dry-run/limits/health/wallet balances, kill-switch, failures.
+        Compact by default (tool names are already in your tool list; healthy background
+        jobs are counted, failing ones shown). verbose=true adds every tool name and job."""
+        st = await rt.status()
+        return st if verbose else compact_status(st)
 
     @server.tool()
     async def earn_opportunities(module: str | None = None, limit: int = 20) -> list[dict[str, Any]]:

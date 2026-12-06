@@ -111,3 +111,51 @@ def test_opportunities_rank_across_currencies():
     usd = Opportunity(id="b", title="b", expected_profit=Money(amount=2000, currency="USDT"))
     ton = Opportunity(id="c", title="c", expected_profit=Money(amount=99999, currency="TON"))
     assert [o.id for o in sorted([inr, ton, usd], key=rank_value, reverse=True)] == ["b", "a", "c"]
+
+
+async def test_module_tool_errors_reach_the_model(tmp_path):
+    import pytest
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from earncore.server import readable_errors
+
+    async def ticker(symbol: str) -> dict:
+        raise ConnectionError(f"api.example.com refused for {symbol}")
+
+    wrapped = readable_errors(ticker, "m_ticker")
+    with pytest.raises(ToolError, match="ConnectionError: api.example.com refused for BTC"):
+        await wrapped(symbol="BTC")
+    import inspect
+    assert list(inspect.signature(wrapped).parameters) == ["symbol"]  # schema unchanged
+
+
+def test_server_tool_error_text_is_visible(tmp_path):
+    import asyncio
+
+    from earnmod_template.module import TemplateModule
+    from earncore.server import build_server
+    from earncore.module import ToolSpec
+
+    rt, ctx = make_runtime_for_test(TemplateModule(), tmp_path)
+
+    async def boom(x: int = 1) -> dict:
+        raise ValueError("exchange host blocked by proxy")
+
+    ctx.tools.append(ToolSpec("template_boom", boom, "fails"))
+    server = build_server(rt)
+    import pytest
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    with pytest.raises(ToolError, match="ValueError: exchange host blocked by proxy"):
+        asyncio.run(server.call_tool("template_boom", {"x": 2}))
+
+
+async def test_compact_status_drops_tool_lists(tmp_path):
+    from earnmod_template.module import TemplateModule
+    from earncore.server import compact_status
+
+    rt, _ = make_runtime_for_test(TemplateModule(), tmp_path)
+    st = compact_status(await rt.status())
+    assert st["modules"]["template"]["tools"] == 2
+    assert "money_actions" not in st["modules"]["template"]
+    assert set(st["jobs"]) == {"count", "failing"}
