@@ -31,7 +31,7 @@ Develop on your own branch / git worktree (`git worktree add ../EarnMcp-<name> -
 - `ctx.store` → `migrate("CREATE TABLE IF NOT EXISTS {t:prices} (...)")`, `execute`, `query`, `get/set` key-value.
 - `ctx.secret("MYMOD_API_KEY")`, `ctx.config` (your `[modules.<name>]` table), `ctx.data_dir`, `ctx.log`, `await ctx.notify(text)`.
 - `ctx.add_wallet(w)` → object with `name` and `async balances() -> list[Money]`, shown in `earn_status`.
-- `ctx.dry_run`, `ctx.mode`, `ctx.pnl()`, `ctx.spent_today("TON")` — read-only.
+- `ctx.dry_run`, `ctx.mode`, `ctx.pnl()`, `ctx.spent_today("TON")`, `ctx.spend_room("TON")` (largest cost the limits let through now; None = no limit) — read-only.
 
 ## 3. How the guard decides
 kill-switch → transfers only to `money.whitelist` → bankroll (global and module) → mode:
