@@ -1,15 +1,14 @@
-"""creative: produce and sell digital goods. "Forma" = AI 3D modelling (text/image -> 3D via
-Meshy/Tripo, cleanup/export/previews via Blender or trimesh), images and Telegram sticker
-packs, a catalogue with costs vs sales, publishing to Gumroad/Sketchfab, manual export
-for everything else.
+"""creative: produce and sell digital goods. 3D models are built locally in Blender from a
+Python build script Claude writes (no paid 3D API, no tokens): `produce` runs build ->
+cleanup/export -> quality check -> previews -> listing copy -> zip in ONE call. Images and
+Telegram sticker packs, a catalogue with costs vs sales, publishing to Gumroad/Sketchfab,
+manual export for everything else.
 
 Money actions (only ever run through ctx.run_money_action):
-  generate_3d (FEE)   - submit a paid text/image->3D task
   generate_image (FEE)- paid image generation
   publish (SALE)      - list an asset on a marketplace
   update_price (SALE) - change a listing's price
   record_sale (OTHER) - book income from a sale (positive ledger entry, fee separately)
-  generation_refund (OTHER) - book a provider refund for a failed task
 """
 
 from __future__ import annotations
@@ -41,15 +40,11 @@ from earnmod_creative.images import (ImageGenerator, OpenAIImageGenerator, check
 from earnmod_creative.marketplaces import (MANUAL_GUIDES, Gumroad, ListingDraft, Marketplace,
                                            Sketchfab,
                                            manual_guide)
-from earnmod_creative.providers3d import (FAILED, PROVIDERS, SECRET_KEYS, SUCCEEDED, GenRequest,
-                                          Generator3D, TaskRef)
-
-DEFAULT_3D_COST = {"meshy": "0.60", "tripo": "0.30"}
-REFUNDS_FAILED = {"meshy"}  # Meshy refunds credits of failed tasks
-ACTIVE_JOB = ("submitted", "queued", "running")
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 DEFAULT_DISCLOSURE = ("Disclosure: this asset was created with AI generation tools and "
                       "reviewed/processed by the seller.")
+BLENDER_INSTALL = ("install Blender 4.x (blender.org, `apt install blender`, `brew install --cask "
+                   "blender`) or set [modules.creative].blender_path")
 MARKET_SECRETS = {"gumroad": "CREATIVE_GUMROAD_TOKEN", "sketchfab": "CREATIVE_SKETCHFAB_TOKEN"}
 
 
@@ -69,7 +64,7 @@ def _slug(s: str) -> str:
 
 class CreativeModule(Module):
     name = "creative"
-    description = ("Digital goods: AI 3D models (Forma: Meshy/Tripo + Blender), images, "
+    description = ("Digital goods: 3D models built in Blender (one-call produce pipeline), images, "
                    "sticker packs; catalogue, publishing (Gumroad/Sketchfab), costs vs sales")
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None,
@@ -88,16 +83,6 @@ class CreativeModule(Module):
     async def stop(self, ctx: ModuleContext) -> None:
         if self._client is not None:
             await self._client.aclose()
-
-    def gen3d(self, ctx: ModuleContext, name: str) -> Generator3D | None:
-        cls = PROVIDERS.get(name)
-        if cls is None:
-            raise ValueError(f"unknown 3D provider {name!r}; have {sorted(PROVIDERS)}")
-        key = ctx.secret(SECRET_KEYS[name], required=False)
-        if not key:
-            return None
-        return cls(key, self.client(), base_url=ctx.config.get(f"{name}_base_url"),
-                   model=ctx.config.get(f"{name}_model"))
 
     def imagegen(self, ctx: ModuleContext) -> ImageGenerator | None:
         key = ctx.secret("CREATIVE_OPENAI_KEY", required=False)
@@ -124,11 +109,6 @@ class CreativeModule(Module):
                           runner=self._blender_runner)
         self.blender = blender
         disclosure = str(cfg.get("ai_disclosure", DEFAULT_DISCLOSURE))
-        max_dl = int(cfg.get("max_download_mb", 500)) * 1024 * 1024
-
-        def cost_3d(provider: str) -> Decimal:
-            table = {**DEFAULT_3D_COST, **(cfg.get("cost_per_3d") or {})}
-            return _dec(table.get(provider, "1"), "cost_per_3d")
 
         def cost_image(n: int) -> Decimal:
             return _dec(cfg.get("cost_per_image", "0.08"), "cost_per_image") * n
@@ -155,88 +135,7 @@ class CreativeModule(Module):
         def image_files(a: dict[str, Any]) -> list[Path]:
             return [cat.abs(a["id"], f) for f in a["files"] if Path(f).suffix.lower() in IMAGE_EXTS]
 
-        async def download(url: str, dest: Path) -> Path:
-            if not url.startswith("https://"):
-                raise ValueError("refusing non-https download")
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            size = 0
-            # plain request: result URLs are signed CDN links, never send our API keys there
-            async with self.client().stream("GET", url, timeout=300) as r:
-                r.raise_for_status()
-                with dest.open("wb") as f:
-                    async for chunk in r.aiter_bytes():
-                        size += len(chunk)
-                        if size > max_dl:
-                            raise ValueError(f"download larger than {max_dl // 2**20} MB")
-                        f.write(chunk)
-            return dest
-
         # ============================================================ money actions
-        async def _gen3d_handler(params: dict[str, Any]) -> ActionResult:
-            job = cat.get_job(params["job_id"])
-            if job is None:
-                return ActionResult(ok=False, error="no such job")
-            if job["status"] not in ("requested", "awaiting_approval"):
-                return ActionResult(ok=False, error=f"job already {job['status']}")
-            gen = self.gen3d(ctx, job["provider"])
-            if gen is None:
-                cat.update_job(job["id"], status="failed", error="provider key missing")
-                return ActionResult(ok=False, error=f"{SECRET_KEYS[job['provider']]} is not set")
-            try:
-                ref = await gen.submit(GenRequest(**job["request"]))
-            except Exception as e:  # noqa: BLE001 - recorded on the job, nothing booked
-                cat.update_job(job["id"], status="failed", error=str(e)[:500])
-                cat.update_asset(job["asset_id"], status="failed")
-                raise
-            cat.update_job(job["id"], status="submitted", task_id=ref.task_id)
-            cost = Decimal(job["est_cost"])
-            cat.add_cost(job["asset_id"], cost)
-            return ActionResult(
-                data={"job_id": job["id"], "task_id": ref.task_id, "provider": ref.provider},
-                ledger=[LedgerEntry(amount=-cost, currency=job["currency"], category="fee",
-                                    ref=job["id"], note=f"{ref.provider} {job['kind']}->3D (estimate)")])
-
-        async def _gen3d_simulate(params: dict[str, Any]) -> ActionResult:
-            job = cat.get_job(params["job_id"])
-            if job is None:
-                return ActionResult(ok=False, error="no such job")
-            import trimesh  # local: only needed for the placeholder
-
-            d = cat.asset_dir(job["asset_id"])
-            path = d / "model.glb"
-            path.write_bytes(trimesh.creation.icosphere(subdivisions=2).export(file_type="glb"))
-            cat.update_job(job["id"], status="simulated", progress=100,
-                           result={"note": "dry run: placeholder icosphere, provider not called"})
-            cat.add_files(job["asset_id"], files=[path])
-            cat.add_cost(job["asset_id"], Decimal(job["est_cost"]))
-            cat.update_asset(job["asset_id"], status="ready", simulated=1)
-            return ActionResult(data={"job_id": job["id"], "placeholder": str(path)})
-
-        async def _gen3d_resolved(params: dict[str, Any], status: str) -> None:
-            job = cat.get_job(params["job_id"])
-            if job and job["status"] == "awaiting_approval":
-                cat.update_job(job["id"], status=status)
-
-        ctx.money_action("generate_3d", kind=ActionKind.FEE, simulate=_gen3d_simulate,
-                         on_resolved=_gen3d_resolved,
-                         description="paid text/image -> 3D generation task")(_gen3d_handler)
-
-        async def _refund_handler(params: dict[str, Any]) -> ActionResult:
-            job = cat.get_job(params["job_id"])
-            if job is None or job["status"] != "failed" or (job["result"] or {}).get("refunded"):
-                return ActionResult(ok=False, error="nothing to refund")
-            amount = Decimal(job["est_cost"])
-            cat.add_cost(job["asset_id"], -amount)
-            cat.update_job(job["id"], result={**(job["result"] or {}), "refunded": True})
-            return ActionResult(data={"job_id": job["id"], "refunded": f"{amount:f}"},
-                                ledger=[LedgerEntry(amount=amount, currency=job["currency"],
-                                                    category="refund", ref=job["id"],
-                                                    note=f"{job['provider']} refund for failed task")])
-
-        ctx.money_action("generation_refund", kind=ActionKind.OTHER, simulate=_refund_handler,
-                         bookkeeping=True,
-                         description="book a provider refund for a failed generation")(_refund_handler)
-
         async def _image_handler(params: dict[str, Any], simulate: bool = False) -> ActionResult:
             a = cat.get_asset(params["asset_id"])
             if a is None:
@@ -373,14 +272,14 @@ class CreativeModule(Module):
         # ============================================================ tools: info
         @ctx.tool()
         async def capabilities() -> dict[str, Any]:
-            """What this module can use right now: 3D/image providers (key set?, cost estimate
-            per call), Blender availability, marketplaces with API access and manual-only ones.
-            No secrets are returned."""
+            """What this module can use right now: Blender (3D is built with it, free),
+            image generation (key set?, cost), marketplaces with API access and manual-only
+            ones. No secrets are returned."""
             return {
                 "currency": currency, "dry_run": ctx.dry_run, "mode": ctx.mode.value,
-                "generators_3d": {n: {"configured": bool(ctx.secret(SECRET_KEYS[n], required=False)),
-                                      "secret": SECRET_KEYS[n], "cost_per_call": f"{cost_3d(n):f}"}
-                                  for n in PROVIDERS},
+                "models_3d": {"how": "creative_produce(script=<bpy code>, title=...)",
+                              "build_enabled": bool(cfg.get("allow_blender_build", True)),
+                              **({} if blender.available() else {"install": BLENDER_INSTALL})},
                 "image": {"configured": bool(ctx.secret("CREATIVE_OPENAI_KEY", required=False)),
                           "model": cfg.get("image_model", "gpt-image-1"),
                           "cost_per_image": f"{cost_image(1):f}"},
@@ -416,125 +315,6 @@ class CreativeModule(Module):
             return cat.list_briefs(limit)
 
         # ============================================================ tools: generation
-        @ctx.tool()
-        async def generate_3d(prompt: str = "", image_path: str = "", image_url: str = "",
-                              provider: str = "", title: str = "", asset_id: str = "",
-                              brief_id: str = "", texture: bool = True, pbr: bool = True,
-                              target_polycount: int = 0, options: dict[str, Any] | None = None
-                              ) -> dict[str, Any]:
-            """Generate a 3D model (paid; goes through the money guard). Text->3D with `prompt`,
-            or image->3D with `image_path` (local file) / `image_url`. `provider` meshy | tripo
-            (default from config). `target_polycount` 0 = provider default. `options` are passed
-            to the provider API as-is. Creates the asset (or adds to `asset_id`) and a job; the
-            background poller downloads .glb/.fbx/.obj/.usdz + textures when the task finishes.
-            Cost per call = config cost_per_3d[provider]. Returns job_id, asset_id and the guard
-            status (executed | simulated | pending approval | denied | failed)."""
-            provider = provider or str(cfg.get("default_3d_provider", "meshy"))
-            if provider not in PROVIDERS:
-                return {"error": f"unknown provider {provider}; have {sorted(PROVIDERS)}"}
-            req = GenRequest(prompt=prompt or None, image_url=image_url or None,
-                             image_path=image_path or None, texture=texture, pbr=pbr,
-                             target_polycount=target_polycount or None, options=options or {})
-            try:
-                req.validate()
-            except ValueError as e:
-                return {"error": str(e)}
-            if image_url and not image_url.startswith("https://"):
-                return {"error": "image_url must be https"}
-            if not ctx.dry_run and self.gen3d(ctx, provider) is None:
-                return {"error": f"{SECRET_KEYS[provider]} is not set in .env"}
-            if asset_id:
-                if cat.get_asset(asset_id) is None:
-                    return {"error": f"no asset {asset_id}"}
-                cat.update_asset(asset_id, status="generating")
-            else:
-                if brief_id and cat.get_brief(brief_id) is None:
-                    return {"error": f"no brief {brief_id}"}
-                asset_id = cat.create_asset(
-                    "model3d", title or (prompt[:60] if prompt else Path(image_path or image_url).stem),
-                    brief_id or None, {"provider": provider, "prompt": prompt,
-                                       "image": image_path or image_url}, status="generating")["id"]
-            cost = cost_3d(provider)
-            job = cat.create_job(asset_id, provider, req.mode, {
-                "prompt": req.prompt, "image_url": req.image_url, "image_path": req.image_path,
-                "texture": texture, "pbr": pbr, "target_polycount": req.target_polycount,
-                "options": req.options}, cost, currency)
-            res = await ctx.run_money_action(
-                "generate_3d", {"job_id": job["id"]}, cost=Money(amount=cost, currency=currency),
-                counterparty=provider,
-                summary=f"{provider} {req.mode}->3D '{(prompt or image_path or image_url)[:60]}' "
-                        f"for ~{cost} {currency}")
-            if res["status"] == "pending":
-                cat.update_job(job["id"], status="awaiting_approval", approval_id=res.get("approval_id"))
-            elif res["status"] == "denied":
-                cat.update_job(job["id"], status="denied", error=res.get("reason"))
-                cat.update_asset(asset_id, status="draft")
-            return {"job_id": job["id"], "asset_id": asset_id, **res}
-
-        @ctx.tool()
-        async def jobs(status: str = "", asset_id: str = "", limit: int = 50) -> list[dict[str, Any]]:
-            """Generation jobs (newest first). status: requested | awaiting_approval | submitted |
-            queued | running | downloaded | failed | denied | simulated."""
-            return cat.list_jobs((status,) if status else (), asset_id, limit)
-
-        async def poll_once() -> list[dict[str, Any]]:
-            changed = []
-            for job in cat.list_jobs(ACTIVE_JOB):
-                gen = self.gen3d(ctx, job["provider"])
-                if gen is None:
-                    continue
-                try:
-                    st = await gen.poll(TaskRef(job["provider"], job["task_id"], job["kind"]))
-                except Exception as e:  # noqa: BLE001 - transient; try again next round
-                    ctx.log.warning("poll %s failed: %s", job["id"], e)
-                    continue
-                if st.status == SUCCEEDED:
-                    try:
-                        await fetch_results(job, st)
-                    except Exception as e:  # noqa: BLE001
-                        cat.update_job(job["id"], error=f"download failed: {e}"[:500])
-                        continue
-                    changed.append({"job_id": job["id"], "status": "downloaded"})
-                    await ctx.notify(f"3D model ready: asset {job['asset_id']} (job {job['id']})")
-                elif st.status == FAILED:
-                    cat.update_job(job["id"], status="failed", error=st.error,
-                                   result={"raw_cost": st.raw_cost})
-                    cat.update_asset(job["asset_id"], status="failed")
-                    changed.append({"job_id": job["id"], "status": "failed", "error": st.error})
-                    if job["provider"] in REFUNDS_FAILED:
-                        await ctx.run_money_action(
-                            "generation_refund", {"job_id": job["id"]}, cost=None,
-                            summary=f"book {job['provider']} refund {job['est_cost']} {job['currency']} "
-                                    f"for failed job {job['id']}")
-                elif st.status != job["status"] or st.progress != job["progress"]:
-                    cat.update_job(job["id"], status=st.status, progress=st.progress)
-            return changed
-
-        async def fetch_results(job: dict[str, Any], st: Any) -> None:
-            d = cat.asset_dir(job["asset_id"])
-            files, previews = [], []
-            for fmt, url in st.model_urls.items():
-                files.append(await download(url, d / f"model.{fmt}"))
-            for name, url in st.texture_urls.items():
-                files.append(await download(url, d / "textures" / f"{_slug(name)}.png"))
-            if st.preview_url:
-                previews.append(await download(st.preview_url, d / "previews" / "provider.png"))
-            cat.add_files(job["asset_id"], files=files, previews=previews)
-            cat.update_job(job["id"], status="downloaded", progress=100,
-                           result={"files": [p.name for p in files], "raw_cost": st.raw_cost})
-            cat.update_asset(job["asset_id"], status="ready")
-
-        @ctx.tool()
-        async def poll_jobs() -> dict[str, Any]:
-            """Check running 3D tasks now (the background poller also does this) and download
-            finished models into the asset folder. Free."""
-            return {"changed": await poll_once(),
-                    "still_running": len(cat.list_jobs(ACTIVE_JOB))}
-
-        @ctx.background(interval=float(cfg.get("poll_every_s", 20)))
-        async def poll_generation_jobs() -> None:
-            await poll_once()
-
         @ctx.tool()
         async def generate_image(prompt: str, size: str = "1024x1024", n: int = 1,
                                  transparent: bool = False, quality: str = "", title: str = "",
@@ -826,37 +606,34 @@ class CreativeModule(Module):
                 return {"error": str(e)}
             return await _finish_import(aid, copied, inspect, convert)
 
-        @ctx.tool()
-        async def blender_build(script_path: str, title: str, brief_id: str = "",
-                                notes: str = "", license: str = "", ai_generated: bool = False,
-                                inspect: bool = True) -> dict[str, Any]:
-            """Run a Blender Python build script you wrote (procedural modelling) headless
-            and import its output as a 3D asset (like creative_import_asset with
-            source=blender_script, not AI-generated unless `ai_generated`). Runs
-            `blender -b --factory-startup --python <script> -- <out_dir>`: the script must
-            save its results (.glb preferred, plus .blend/.fbx/textures if wanted) into
-            out_dir = sys.argv[-1]. A copy of the script is kept in the asset's
-            provenance/ folder (not shipped to buyers). Needs Blender and config
-            `allow_blender_build = true` (it executes arbitrary code). Free (local)."""
-            if not cfg.get("allow_blender_build", False):
-                return {"error": "disabled: set [modules.creative].allow_blender_build = true "
-                                 "(runs arbitrary Python inside Blender), or run Blender yourself "
-                                 "and use creative_import_asset"}
+        async def _build(script: str, script_path: str, title: str, brief_id: str,
+                         notes: str, license: str, ai_generated: bool,
+                         inspect: bool) -> dict[str, Any]:
+            if not cfg.get("allow_blender_build", True):
+                return {"error": "disabled by [modules.creative].allow_blender_build = false "
+                                 "(it runs Python inside Blender); run Blender yourself and use "
+                                 "creative_import_asset"}
             if not blender.available():
-                return {"available": False, "error": "Blender not found: install it or set blender_path"}
+                return {"available": False, "error": f"Blender not found: {BLENDER_INSTALL}"}
             if not title.strip():
                 return {"error": "title is required"}
             if brief_id and cat.get_brief(brief_id) is None:
                 return {"error": f"no brief {brief_id}"}
-            script = Path(os.path.expanduser(script_path))
-            if not script.is_absolute() or script.suffix.lower() != ".py":
-                return {"error": "script_path must be an absolute path to a .py file"}
-            try:
-                if not stat.S_ISREG(script.lstat().st_mode):
-                    return {"error": f"{script}: not a regular file (symlinks are refused)"}
-                code = script.read_bytes()
-            except OSError as e:
-                return {"error": str(e)}
+            if bool(script.strip()) == bool(script_path.strip()):
+                return {"error": "give exactly one of `script` (bpy code) or `script_path`"}
+            if script.strip():
+                code, name = script.encode(), "build_script.py"
+            else:
+                sp = Path(os.path.expanduser(script_path))
+                if not sp.is_absolute() or sp.suffix.lower() != ".py":
+                    return {"error": "script_path must be an absolute path to a .py file"}
+                try:
+                    if not stat.S_ISREG(sp.lstat().st_mode):
+                        return {"error": f"{sp}: not a regular file (symlinks are refused)"}
+                    code = sp.read_bytes()
+                except OSError as e:
+                    return {"error": str(e)}
+                name = sp.name
             build_dir = ctx.data_dir / "builds" / new_id("bld")
             out_dir = build_dir / "out"
             out_dir.mkdir(parents=True)
@@ -866,19 +643,130 @@ class CreativeModule(Module):
                 return {"error": f"blender exited {rc}", "log_tail": log[-1500:],
                         "build_dir": str(build_dir)}
             meta = {"provider": "blender_script", "imported": True, "ai_generated": ai_generated,
-                    "script": script.name, "script_sha256": hashlib.sha256(code).hexdigest(),
+                    "script": name, "script_sha256": hashlib.sha256(code).hexdigest(),
                     "notes": notes, "license": license or None, "imported_at": now()}
             try:
                 items = importer.collect([str(out_dir)], "model3d", *_import_limits())
                 aid, copied = _ingest("model3d", title, brief_id, meta, ai_generated, items)
             except (importer.ImportError_, OSError) as e:
                 return {"error": f"build produced nothing importable: {e}", "log_tail": log[-1500:],
-                        "build_dir": str(build_dir)}
+                        "build_dir": str(build_dir),
+                        "hint": "the script must save .glb (and optionally .blend/.fbx) into "
+                                "out_dir = sys.argv[-1]"}
             prov = cat.asset_dir(aid) / "provenance"
             prov.mkdir(exist_ok=True)
-            (prov / script.name).write_bytes(code)  # kept with the asset, not in its files/zip
+            (prov / name).write_bytes(code)  # kept with the asset, not in its files/zip
             shutil.rmtree(build_dir, ignore_errors=True)
             return await _finish_import(aid, copied, inspect, True)
+
+        @ctx.tool()
+        async def blender_build(title: str, script: str = "", script_path: str = "",
+                                brief_id: str = "", notes: str = "", license: str = "",
+                                ai_generated: bool = False, inspect: bool = True) -> dict[str, Any]:
+            """Only the build step of creative_produce (prefer produce: it also cleans up,
+            checks quality, renders previews and zips in the same call). Runs a Blender Python
+            build script headless and imports its output as a 3D asset (not AI-generated
+            unless `ai_generated`). Pass the bpy code as `script` (no file needed) or an
+            absolute `script_path`. Runs `blender -b --factory-startup --python <script> --
+            <out_dir>`: the script must save its results (.glb preferred, plus .blend/.fbx/
+            textures if wanted) into out_dir = sys.argv[-1]. A copy of the script is kept in
+            the asset's provenance/ folder (not shipped to buyers). Free (local)."""
+            return await _build(script, script_path, title, brief_id, notes, license,
+                                ai_generated, inspect)
+
+        def _quality(asset_id: str) -> dict[str, Any]:
+            a = need_asset(asset_id)
+            try:
+                info = meshtools.inspect(primary_model(a, ("glb", "gltf", "obj", "stl", "ply")))
+            except Exception as e:  # noqa: BLE001
+                return {"passes": False, "issues": [f"cannot inspect the model: {e}"], "warnings": []}
+            q = meshtools.quality_report(
+                info, int(cfg.get("min_faces", 12)), int(cfg.get("max_faces", 200_000)),
+                bool(cfg.get("require_watertight", False)))
+            q["stats"] = {k: info[k] for k in ("faces", "vertices", "extents", "watertight",
+                                                "textured", "materials", "meshes")}
+            return q
+
+        @ctx.tool()
+        async def produce(title: str, script: str = "", script_path: str = "", asset_id: str = "",
+                          description: str = "", tags: list[str] | None = None, price: str = "",
+                          marketplace: str = "gumroad", formats: list[str] | None = None,
+                          target_size: float = 0, decimate_ratio: float = 0, target_faces: int = 0,
+                          previews: int = 6, preview_size: int = 768, brief_id: str = "",
+                          notes: str = "", license: str = "") -> dict[str, Any]:
+            """The whole 3D pipeline in ONE call (saves you 6-8 tool calls), all local and free:
+            1. build: run your Blender Python `script` (bpy code; it must save a .glb into
+               out_dir = sys.argv[-1]) -- or reuse an existing `asset_id` (e.g. after a fix);
+            2. Blender cleanup (merge by distance, loose parts, normals), recenter, optional
+               `target_size` (largest side, metres) and decimation, export `formats`
+               (default glb, fbx, obj) -- trimesh conversion if Blender is missing;
+            3. quality check (faces, degenerate/flat, scale, watertight, normals);
+            4. turntable previews + ONE contact sheet image to look at;
+            5. if title/description/tags are given: listing copy (AI disclosure handled) and,
+               when quality passes, the marketplace zip.
+            Returns a compact report: quality.passes/issues/warnings, previews_sheet, zip,
+            and `next` (what is left). On a failed build: log_tail -- fix the script and call
+            again. Publishing stays a separate, guarded step (creative_publish or the Gumroad
+            connector)."""
+            report: dict[str, Any] = {}
+            if script or script_path:
+                built = await _build(script, script_path, title, brief_id, notes, license,
+                                     False, False)
+                if built.get("error") or built.get("status") == "failed":
+                    return {"step": "build", **built}
+                asset_id = built["asset_id"]
+                if built.get("warnings"):
+                    report["build_warnings"] = built["warnings"]
+            elif not asset_id:
+                return {"error": "give `script` (bpy code), `script_path` or an existing `asset_id`"}
+            need_asset(asset_id)
+            report["asset_id"] = asset_id
+            fmts = formats or ["glb", "fbx", "obj"]
+            if blender.available():
+                proc = await blender_process(asset_id, fmts, True, decimate_ratio, target_faces,
+                                             True, target_size)
+                report["exported"] = sorted(proc.get("outputs") or {})
+                if not proc.get("ok", True) or proc.get("errors"):
+                    report["export_errors"] = {**(proc.get("errors") or {}),
+                                               **({"blender": proc.get("error")}
+                                                  if proc.get("error") else {})}
+            else:
+                conv = await convert_model(asset_id, fmts, True, target_size)
+                report["exported"] = sorted(conv["outputs"])
+                if conv["errors"]:
+                    report["export_errors"] = conv["errors"]
+            report["quality"] = _quality(asset_id)
+            pv = await render_previews(asset_id, max(1, min(int(previews), 24)), preview_size)
+            if pv.get("previews"):
+                sheet = meshtools.contact_sheet(
+                    [cat.abs(asset_id, r) for r in pv["previews"]],
+                    cat.asset_dir(asset_id) / "previews" / "contact_sheet.png")
+                report["previews"] = len(pv["previews"])
+                report["previews_sheet"] = str(sheet) if sheet else None
+                report["renderer"] = pv.get("renderer")
+            else:
+                report["preview_error"] = pv.get("error") or pv
+            todo = []
+            if not report["quality"]["passes"]:
+                todo.append("fix the issues in the script and call produce again")
+            if title and description and tags:
+                cp = await set_listing_copy(asset_id, title, description, tags, price)
+                if cp.get("error"):
+                    report["copy_error"] = cp["error"]
+                else:
+                    report["listing"] = {k: cp[k] for k in ("title", "tags", "price", "currency")}
+            else:
+                todo.append("listing copy: pass title + description + tags (+ price) to produce "
+                            "(asset_id=...) or creative_set_listing_copy")
+            if report["quality"]["passes"] and report.get("listing"):
+                z = await export_zip(asset_id, marketplace)
+                report["zip"] = z.get("zip")
+                if z.get("manual_upload"):
+                    report["manual_upload"] = z["manual_upload"]
+                todo.append(f"publish: creative_publish(asset_id, '{marketplace}') or the Gumroad "
+                            "connector + creative_register_listing (asks the user / guard)")
+            report["next"] = todo
+            return report
 
         # ============================================================ tools: catalogue
         @ctx.tool()
@@ -1273,24 +1161,23 @@ class CreativeModule(Module):
 
     # ------------------------------------------------------------------ contract
     async def health(self, ctx: ModuleContext) -> dict[str, Any]:
-        gens = {n: bool(ctx.secret(k, required=False)) for n, k in SECRET_KEYS.items()}
         image = bool(ctx.secret("CREATIVE_OPENAI_KEY", required=False))
         markets = {n: bool(ctx.secret(k, required=False)) for n, k in MARKET_SECRETS.items()}
-        running = len(self.cat.list_jobs(ACTIVE_JOB))
-        ok = ctx.dry_run or any(gens.values()) or image
-        return {"ok": ok, "generators_3d": gens, "image": image, "marketplaces": markets,
-                "blender": self.blender.available(), "running_jobs": running,
-                **({} if ok else {"error": "no generation API key set (CREATIVE_MESHY_KEY / CREATIVE_TRIPO_KEY / CREATIVE_OPENAI_KEY)"})}
+        blender = self.blender.available()
+        out: dict[str, Any] = {"ok": True, "blender": blender, "image": image,
+                               "marketplaces": markets}
+        if not blender:
+            out["needs_setup"] = f"3D models need Blender: {BLENDER_INSTALL}"
+        return out
 
     async def opportunities(self, ctx: ModuleContext) -> list[Opportunity]:
         """Niches with LOW SUPPLY on Gumroad (real comps data from market_research / the
-        watch_queries collector) whose median price covers the generation cost. Demand is not
-        measured, so expected_profit is left empty rather than invented."""
+        watch_queries collector) with a decent median price. Models are built locally in
+        Blender (no generation cost). Demand is not measured, so expected_profit is left
+        empty rather than invented."""
         cfg = ctx.config
         max_supply = int(cfg.get("max_supply", 50))
         min_p50 = _dec(cfg.get("min_median_price", "5"), "min_median_price")
-        provider = str(cfg.get("default_3d_provider", "meshy"))
-        unit = _dec({**DEFAULT_3D_COST, **(cfg.get("cost_per_3d") or {})}.get(provider, "1"), "cost")
         currency = str(cfg.get("currency", "USD")).upper()
         since = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
         out = []
@@ -1298,17 +1185,20 @@ class CreativeModule(Module):
             if r["paid_listings"] is None or r["p50"] is None or (r["currency"] or "") != currency:
                 continue
             p50 = Decimal(r["p50"])
-            if r["paid_listings"] > max_supply or p50 < max(min_p50, unit):
+            if r["paid_listings"] > max_supply or p50 < min_p50:
                 continue
             out.append(Opportunity(
                 id=f"niche:{r['marketplace']}:{r['query']}",
                 title=f"Low supply on {r['marketplace']}: '{r['query']}' "
                       f"({r['paid_listings']} paid listings, median {p50} {currency})",
-                cost=Money(amount=unit, currency=currency), risk="high",
-                action="generate_3d", params={"prompt": r["query"], "provider": provider},
+                cost=None, risk="high",
+                action="produce", params={"title": r["query"], "brief": r["query"]},
                 details={"paid_listings": r["paid_listings"], "price_p25": r["p25"],
                          "price_p50": r["p50"], "price_p75": r["p75"], "examples": r["examples"],
                          "researched_at": r["ts"],
+                         "how": "write a bpy build script for a themed model (or a bundle), "
+                                "then creative_produce(script=..., title=..., description=..., "
+                                "tags=..., price=...) does build -> previews -> zip in one call",
                          "note": "supply and prices are real marketplace data; demand / "
                                  "sell-through is not measured, so no profit estimate"}))
         return out

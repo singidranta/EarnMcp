@@ -95,12 +95,12 @@ claude mcp add earnmcp -s user -- uvx --from git+https://github.com/singidranta/
 **Лучше использовать отдельный аккаунт Telegram.** Юзербот имеет полный доступ к аккаунту;
 агрессивная автоматизация может привести к ограничениям. Подробно: [modules/telegram_nft/README.md](../modules/telegram_nft/README.md)
 
-### creative — AI 3D-модели и цифровые товары
-- `CREATIVE_MESHY_KEY` и/или `CREATIVE_TRIPO_KEY` — генерация 3D из текста или картинки.
-- `CREATIVE_OPENAI_KEY` — картинки и стикеры (любой OpenAI-совместимый API через `image_base_url`).
+### creative — 3D-модели в Blender и цифровые товары
+- **Blender 4.x** (обязательно для 3D) — в PATH или `blender_path`. Claude пишет скрипт модели, а
+  `creative_produce` строит её, чистит, проверяет качество, рендерит превью и собирает zip. Ключи не нужны.
+- `CREATIVE_OPENAI_KEY` (опционально) — картинки и стикеры (любой OpenAI-совместимый API через `image_base_url`).
 - `CREATIVE_GUMROAD_TOKEN` (scopes `edit_products`, `view_sales`) — продажа и аналитика конкурентов.
 - `CREATIVE_SKETCHFAB_TOKEN` — витрина моделей (магазин Sketchfab закрыт, только бесплатно).
-- Blender (опционально) — в PATH или `blender_path`: чистка, упрощение сетки, экспорт, превью.
 - Подробно: [modules/creative/README.md](../modules/creative/README.md)
 
 ## 4. Лимиты и режимы

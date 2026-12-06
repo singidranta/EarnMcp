@@ -138,3 +138,52 @@ def render_turntable(path: str | Path, out_dir: str | Path, frames: int = 8, siz
         img.save(p)
         paths.append(p)
     return paths
+
+
+def quality_report(info: dict[str, Any], min_faces: int = 12, max_faces: int = 200_000,
+                   require_watertight: bool = False) -> dict[str, Any]:
+    """Deterministic checks on `inspect()` output, so the build -> check -> fix loop does not
+    need Claude to read raw stats. issues = must fix before selling; warnings = look at it."""
+    issues: list[str] = []
+    warnings: list[str] = []
+    faces = int(info.get("faces") or 0)
+    ext = [float(x) for x in info.get("extents") or [0, 0, 0]]
+    if faces == 0:
+        issues.append("no geometry")
+    elif faces < min_faces:
+        issues.append(f"only {faces} faces: too simple to sell")
+    if faces > max_faces:
+        issues.append(f"{faces} faces > {max_faces}: decimate (target_faces) for a usable asset")
+    if faces and ext and min(ext) <= 1e-6:
+        issues.append("flat/degenerate: one dimension is zero")
+    if ext and faces:
+        big = max(ext)
+        if big > 100 or big < 0.01:
+            warnings.append(f"odd scale (largest side {big:g} m): set target_size")
+    if not info.get("watertight", True):
+        (issues if require_watertight else warnings).append(
+            "not watertight (holes / open edges)" + (": required for 3D printing"
+                                                      if require_watertight else ""))
+    if not info.get("winding_consistent", True):
+        warnings.append("inconsistent face winding / normals (cleanup recalculates normals)")
+    return {"passes": not issues, "issues": issues, "warnings": warnings}
+
+
+def contact_sheet(paths: list[Path], out: Path, cell: int = 256) -> Path | None:
+    """All previews on one image: one file to look at instead of N."""
+    imgs = [p for p in paths if Path(p).is_file()]
+    if not imgs:
+        return None
+    cols = min(4, len(imgs))
+    rows = math.ceil(len(imgs) / cols)
+    sheet = Image.new("RGBA", (cols * cell, rows * cell), (245, 245, 245, 255))
+    for i, p in enumerate(imgs):
+        with Image.open(p) as im:
+            im = im.convert("RGBA")
+            im.thumbnail((cell, cell))
+            x = (i % cols) * cell + (cell - im.width) // 2
+            y = (i // cols) * cell + (cell - im.height) // 2
+            sheet.alpha_composite(im, (x, y))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sheet.convert("RGB").save(out, "PNG")
+    return out

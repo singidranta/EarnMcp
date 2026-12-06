@@ -1,7 +1,7 @@
 [project]
 name = "earnmod-creative"
 version = "0.1.0"
-description = "EarnMcp creative module: AI 3D models (Forma), images, sticker packs; catalogue and selling"
+description = "EarnMcp creative module: 3D models built in Blender, images, sticker packs; catalogue and selling"
 requires-python = ">=3.12"
 dependencies = [
     "earncore",

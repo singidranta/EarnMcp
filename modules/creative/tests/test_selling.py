@@ -7,15 +7,26 @@ from earncore.testing import ctx_tool
 
 DISCLOSURE_WORD = "AI generation"
 
+async def _import_box(ctx, source: str = "blender_script", title: str = "Box",
+                      brief_id: str = "") -> str:
+    """A ready 3D asset in the catalogue (what produce/blender_build would leave behind)."""
+    import trimesh
+
+    src = ctx.data_dir / "_src" / f"{title.replace(' ', '_')}.glb"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    src.write_bytes(trimesh.creation.box().export(file_type="glb"))
+    res = await ctx_tool(ctx, "import_asset")(paths=[str(src)], kind="3d", title=title,
+                                              source=source, brief_id=brief_id)
+    return res["asset_id"]
+
+
 
 async def _asset_with_copy(make, mode="auto", dry_run=False, **kw):
     rt, ctx = make(mode=mode, dry_run=dry_run, **kw)
     brief = await ctx_tool(ctx, "create_brief")(niche="low poly barrels", brief="game-ready props",
                                                 kind="model3d", count=3, target_price="9")
-    res = await ctx_tool(ctx, "generate_3d")(prompt="low poly barrel", brief_id=brief["id"])
-    if res["status"] == "executed":
-        await ctx_tool(ctx, "poll_jobs")()
-    aid = res["asset_id"]
+    # an AI-made import, so the AI-disclosure rules apply
+    aid = await _import_box(ctx, source="elevenlabs", title="barrel", brief_id=brief["id"])
     await ctx_tool(ctx, "set_listing_copy")(asset_id=aid, title="Low Poly Barrel",
                                             description="A game-ready barrel.\n\nGLB, OBJ.",
                                             tags=["Barrel", "low poly", "barrel"], price="9.50")
@@ -33,7 +44,7 @@ async def test_listing_copy_adds_ai_disclosure_and_template(make, api, keys):
     assert tpl["brief"]["niche"] == "low poly barrels"
     assert set(tpl["fields_to_fill"]) == {"title", "description", "tags", "price"}
     listed = await ctx_tool(ctx, "list_assets")(kind="model3d")
-    assert listed[0]["id"] == aid and listed[0]["files"] >= 2
+    assert listed[0]["id"] == aid and listed[0]["files"] >= 1
 
 
 async def test_export_zip_is_marketplace_ready(make, api, keys):
@@ -44,7 +55,7 @@ async def test_export_zip_is_marketplace_ready(make, api, keys):
         names = set(z.namelist())
         listing = json.loads(z.read("listing.json"))
         readme = z.read("README.txt").decode()
-    assert {"model.glb", "model.obj", "listing.json", "README.txt", "previews/provider.png"} <= names
+    assert {"barrel.glb", "listing.json", "README.txt"} <= names
     assert listing["ai_generated"] is True and listing["title"] == "Low Poly Barrel"
     assert DISCLOSURE_WORD in readme
 
@@ -79,10 +90,10 @@ async def test_publish_to_gumroad_and_sync_sales(make, api, keys):
     again = await ctx_tool(ctx, "sync_sales")(marketplace="gumroad")
     assert again["booked"] == [] and again["already_recorded"] == 1
     total = rt.ledger.pnl()["total"]["USD"]
-    assert total["income"] == "9.5" and total["spent"] == "2.05"  # 0.60 generation + 1.45 fee
+    assert total["income"] == "9.5" and total["spent"] == "1.45"  # only the fee: built locally
     pnl = await ctx_tool(ctx, "pnl")(asset_id=aid)
     row = pnl["assets"][0]
-    assert row["sales_count"] == 1 and row["net_income"] == {"USD": "8.05"} and row["profit"] == "7.45"
+    assert row["sales_count"] == 1 and row["net_income"] == {"USD": "8.05"} and row["profit"] == "8.05"
 
     rep = await ctx_tool(ctx, "update_price")(listing_id=lst["id"], price="12")
     assert rep["status"] == "executed"
@@ -109,15 +120,14 @@ async def test_publish_to_sketchfab_marks_ai(make, api, keys):
     req = api.bodies("api.sketchfab.com")[0]
     assert req.headers["authorization"] == f"Token {keys['CREATIVE_SKETCHFAB_TOKEN']}"
     body = req.content.decode(errors="replace")
-    assert "createdwithai" in body and 'name="modelFile"; filename="model.glb"' in body
+    assert "createdwithai" in body and 'name="modelFile"; filename="barrel.glb"' in body
     assert (await ctx_tool(ctx, "update_price")(listing_id=res["data"]["listing"]["id"],
                                                 price="1"))["error"]
 
 
 async def test_publish_rejections(make, api, keys):
     rt, ctx = make(mode="auto", dry_run=True)
-    res = await ctx_tool(ctx, "generate_3d")(prompt="x")
-    aid = res["asset_id"]
+    aid = await _import_box(ctx)
     assert "listing copy" in (await ctx_tool(ctx, "publish")(asset_id=aid))["error"]
     r = await ctx_tool(ctx, "publish")(asset_id=aid, marketplace="cgtrader")
     assert "no API" in r["error"] and "CGTrader" in r["manual_upload"]
@@ -147,8 +157,8 @@ async def test_market_research_and_opportunities(make, api, keys):
     ops = await ctx.module.opportunities(ctx)
     assert len(ops) == 1
     o = ops[0]
-    assert o.expected_profit is None and o.action == "generate_3d"
-    assert str(o.cost.amount) == "0.60" and o.details["paid_listings"] == 12
+    assert o.expected_profit is None and o.action == "produce"
+    assert o.cost is None and o.details["paid_listings"] == 12 and "produce" in o.details["how"]
     api.comps = {**api.comps, "count": 5000}
     await ctx_tool(ctx, "market_research")(query="low poly barrels")
     assert await ctx.module.opportunities(ctx) == []  # crowded niche now
@@ -157,5 +167,5 @@ async def test_market_research_and_opportunities(make, api, keys):
 async def test_background_jobs_registered(make, api):
     rt, ctx = make(config={"watch_queries": ["voxel trees"], "sync_sales_every_s": 3600})
     names = set(rt.scheduler.jobs)
-    assert {"creative.poll_generation_jobs", "creative.research_niches",
-            "creative.sync_sales_job"} <= names
+    assert {"creative.research_niches", "creative.sync_sales_job"} <= names
+    assert not any("poll_generation" in n for n in names)  # no paid 3D API to poll

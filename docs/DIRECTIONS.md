@@ -21,8 +21,8 @@ dry_run, then small real trades in `manual` mode. Report results through `earn_p
   keys that have **no withdrawal permission**.
 
 ## 3. `creative` — making and selling digital goods
-- "Forma"-like AI 3D modelling: text/image → 3D (API such as Meshy/Tripo, or local Blender via
-  its Python API), cleanup/retopology/export (.glb/.fbx/.obj), previews.
+- 3D modelling in local Blender via its Python API (Claude writes the build script; no paid 3D
+  API), cleanup/export (.glb/.fbx/.obj), quality gate, previews — one `produce` call.
 - Images / stickers / short video generation; batch production from a brief.
 - Publishing to 3D/digital-goods marketplaces and stocks; generation API spend = `FEE` money actions.
 - Opportunities: trending niches/queries with low supply.

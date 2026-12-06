@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 from PIL import Image
 
-from earnmod_creative.providers3d import ProviderError, _err
+from earnmod_creative.errors import ProviderError, _err
 
 
 @dataclass

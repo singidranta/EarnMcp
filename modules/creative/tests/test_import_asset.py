@@ -215,12 +215,12 @@ async def test_blender_build(make, tmp_path):
     calls = []
     exe, runner = _fake_blender(tmp_path, calls)
 
-    rt, ctx = make(config={"blender_path": str(exe)}, blender_runner=runner)
+    rt, ctx = make(config={"blender_path": str(exe), "allow_blender_build": False},
+                   blender_runner=runner)
     res = await ctx_tool(ctx, "blender_build")(script_path=str(script), title="TV")
     assert "allow_blender_build" in res["error"]
 
-    rt, ctx = make(config={"blender_path": str(exe), "allow_blender_build": True},
-                   blender_runner=runner)
+    rt, ctx = make(config={"blender_path": str(exe)}, blender_runner=runner)  # on by default
     res = await ctx_tool(ctx, "blender_build")(script_path=str(script), title="Retro TV")
     assert res["status"] == "ready" and res["ai_generated"] is False
     assert res["main_file"] == "tv.glb" and set(res["files"]) == {"tv.glb", "tv.blend"}
@@ -245,3 +245,49 @@ async def test_import_in_dry_run_is_not_simulated(make, tmp_path, png, kind):
                                               source="manual")
     asset = await ctx_tool(ctx, "get_asset")(asset_id=res["asset_id"])
     assert asset["simulated"] == 0  # real files: publishable for real later
+
+
+async def test_blender_build_inline_script(make, tmp_path):
+    calls = []
+    exe, runner = _fake_blender(tmp_path, calls)
+    rt, ctx = make(config={"blender_path": str(exe)}, blender_runner=runner)
+    code = "import bpy, sys\nbpy.ops.mesh.primitive_cube_add()\n"
+    res = await ctx_tool(ctx, "blender_build")(script=code, title="Cube")
+    assert res["status"] == "ready" and res["main_file"] == "tv.glb"
+    asset = await ctx_tool(ctx, "get_asset")(asset_id=res["asset_id"])
+    assert Path(asset["folder"], "provenance", "build_script.py").read_text() == code
+    both = await ctx_tool(ctx, "blender_build")(script=code, script_path="/x.py", title="C")
+    assert "exactly one" in both["error"]
+
+
+async def test_produce_one_call_pipeline(make, tmp_path):
+    """build -> blender export -> quality -> previews + sheet -> copy -> zip, one call."""
+    calls = []
+    exe, runner = _fake_blender(tmp_path, calls)
+    rt, ctx = make(config={"blender_path": str(exe)}, blender_runner=runner)
+
+    async def no_render(src, out_dir, frames, size):  # fake runner renders nothing
+        return {"ok": False, "error": "no render in tests"}
+    ctx.module.blender.render = no_render
+    res = await ctx_tool(ctx, "produce")(
+        title="Retro TV", script="import bpy\n", description="A retro TV.", tags=["TV", "retro"],
+        price="7", marketplace="cgtrader")
+    assert res["quality"]["passes"] is True, res
+    assert res["quality"]["stats"]["faces"] == 12
+    assert res["listing"]["title"] == "Retro TV" and res["listing"]["price"] == "7"
+    assert res["zip"] and Path(res["zip"]).exists() and "CGTrader" in res["manual_upload"]
+    assert "glb" in res["exported"] and any("publish" in n for n in res["next"])
+
+
+async def test_produce_without_blender_reuses_asset_and_flags_issues(make, tmp_path):
+    rt, ctx = make(config={**NO_BLENDER, "min_faces": 100})
+    imp = await ctx_tool(ctx, "import_asset")(paths=[str(_write_glb(tmp_path / "b.glb"))],
+                                              kind="3d", title="Box", source="manual")
+    res = await ctx_tool(ctx, "produce")(title="Box", asset_id=imp["asset_id"], previews=2)
+    assert res["quality"]["passes"] is False and "too simple" in res["quality"]["issues"][0]
+    assert res["renderer"] == "builtin" and res["previews"] == 2
+    assert Path(res["previews_sheet"]).exists()
+    assert "zip" not in res and any("fix" in n for n in res["next"])
+    assert set(res["exported"]) == {"glb", "obj"} and "fbx" in res["export_errors"]
+    nob = await ctx_tool(ctx, "produce")(title="X", script="import bpy")
+    assert nob["step"] == "build" and "Blender not found" in nob["error"]

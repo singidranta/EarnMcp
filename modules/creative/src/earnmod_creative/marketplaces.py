@@ -24,7 +24,7 @@ from typing import Any
 
 import httpx
 
-from earnmod_creative.providers3d import _err
+from earnmod_creative.errors import _err
 
 
 class MarketplaceError(RuntimeError):

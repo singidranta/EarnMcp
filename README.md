@@ -21,7 +21,7 @@
 |---|---|---|
 | [`telegram_nft`](modules/telegram_nft/README.md) | Вход в твой Telegram (юзербот), чаты/каналы; Telegram Gifts (маркет Telegram, Portals), Getgems/TON; floor, история цен, спреды, поиск недооценённых лотов, покупка и перепродажа | 37 |
 | [`markets`](modules/markets/README.md) | Данные Binance/Bybit/OKX (ccxt) и TON DEX (TonAPI, STON.fi, DeDust); индикаторы, арбитраж, funding, бэктесты, алерты; бумажная и реальная спот-торговля | 25 |
-| [`creative`](modules/creative/README.md) | «Forma»: генерация 3D-моделей нейросетями (Meshy, Tripo), обработка в Blender/trimesh, картинки и стикерпаки, каталог, продажа на Gumroad | 24 |
+| [`creative`](modules/creative/README.md) | 3D-модели, которые Claude строит в Blender (скрипт → проверка качества → превью → zip за один вызов `creative_produce`, без API-ключей), картинки и стикерпаки, каталог, продажа на Gumroad | 27 |
 | [`services`](modules/services/README.md) | Платные задачи с GitHub-баунти (Algora), Freelancer.com, FL.ru; скоринг, отклики, учёт заказов и оплат | 14 |
 | ядро `earn_*` | статус, общие возможности, P&L, журнал, подтверждения, стоп-кран, сценарий «зарабатывай» | 11 |
 

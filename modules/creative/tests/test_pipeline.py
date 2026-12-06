@@ -10,11 +10,23 @@ from earncore.testing import ctx_tool
 from earnmod_creative import meshtools
 from earnmod_creative.blender import Blender
 
+async def _import_box(ctx, source: str = "blender_script", title: str = "Box",
+                      brief_id: str = "") -> str:
+    """A ready 3D asset in the catalogue (what produce/blender_build would leave behind)."""
+    import trimesh
+
+    src = ctx.data_dir / "_src" / f"{title.replace(' ', '_')}.glb"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    src.write_bytes(trimesh.creation.box().export(file_type="glb"))
+    res = await ctx_tool(ctx, "import_asset")(paths=[str(src)], kind="3d", title=title,
+                                              source=source, brief_id=brief_id)
+    return res["asset_id"]
+
+
 
 async def _ready_asset(make, **kw):
-    rt, ctx = make(mode="auto", dry_run=True, **kw)  # dry run: placeholder icosphere model
-    res = await ctx_tool(ctx, "generate_3d")(prompt="test sphere")
-    return rt, ctx, res["asset_id"]
+    rt, ctx = make(mode="auto", dry_run=True, **kw)
+    return rt, ctx, await _import_box(ctx)
 
 
 def test_meshtools_inspect_and_convert(tmp_path):
